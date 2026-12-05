@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { getPrices, priceKey } from '../lib/api';
+import { getPrices, priceKey, useAutoRefresh } from '../lib/api';
 import { BUY_CITIES } from '../lib/constants';
 import { returnRate } from '../lib/calc';
 import { useItems } from '../lib/items';
@@ -19,17 +19,21 @@ const JOURNAL_TYPES = [
   { id: 'HIDE', label: 'Caçador de Pele' },
   { id: 'FIBER', label: 'Colhedor de Fibra' },
   { id: 'STONE', label: 'Pedreiro' },
+  { id: 'FISHER', label: 'Pescador' },
 ];
+const DIARIOS_DEF = { types: JOURNAL_TYPES.map((j) => j.id), tiers: [4, 5, 6] };
 
 function Diarios() {
   const { s } = useSettings();
   const { db } = useItems();
-  const [f, setF] = usePersisted('diarios', { types: JOURNAL_TYPES.map((j) => j.id), tiers: [4, 5, 6] });
-  const set = (p) => setF((o) => ({ ...o, ...p }));
+  const [_f, setF] = usePersisted('diarios', DIARIOS_DEF);
+  const f = { ...DIARIOS_DEF, ..._f };
+  const set = (p) => setF((o) => ({ ...DIARIOS_DEF, ...o, ...p }));
   const [data, setData] = useState(null);
   const [prog, setProg] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  useAutoRefresh(run, !!data);
   const [open, setOpen] = useState(null);
 
   async function run() {
@@ -46,25 +50,32 @@ function Diarios() {
 
   const rows = useMemo(() => {
     if (!data) return [];
+    const tax = 1 - (s.premium ? s.taxPremium : s.taxFree);
     return data.combos.map((c) => {
       let buyEmpty = null, buyEmptyH = null, buyEmptyCity = null;
+      let buyFull = null, buyFullH = null, buyFullCity = null;
       let sellFull = null, sellFullH = null, sellFullCity = null;
       for (const city of BUY_CITIES) {
         const pe = data.map.get(priceKey(c.empty, city, 1));
         const pf = data.map.get(priceKey(c.full, city, 1));
         if (pe?.sMin > 0 && (buyEmpty == null || pe.sMin < buyEmpty)) { buyEmpty = pe.sMin; buyEmptyH = pe.sMinH; buyEmptyCity = city; }
+        if (pf?.sMin > 0 && (buyFull == null || pf.sMin < buyFull)) { buyFull = pf.sMin; buyFullH = pf.sMinH; buyFullCity = city; }
         if (pf?.bMax > 0 && (sellFull == null || pf.bMax > sellFull)) { sellFull = pf.bMax; sellFullH = pf.bMaxH; sellFullCity = city; }
       }
-      const profit = buyEmpty != null && sellFull != null ? sellFull * (1 - (s.premium ? s.taxPremium : s.taxFree)) - buyEmpty : null;
-      return { ...c, buyEmpty, buyEmptyH, buyEmptyCity, sellFull, sellFullH, sellFullCity, profit };
-    }).filter((r) => r.profit != null).sort((a, b) => (b.profit ?? 0) - (a.profit ?? 0));
+      const profitFarm = buyEmpty != null && sellFull != null ? sellFull * tax - buyEmpty : null;
+      const profitBuy = buyFull != null && sellFull != null ? sellFull * tax - buyFull : null;
+      return { ...c, buyEmpty, buyEmptyH, buyEmptyCity, buyFull, buyFullH, buyFullCity, sellFull, sellFullH, sellFullCity, profitFarm, profitBuy };
+    }).filter((r) => r.profitFarm != null || r.profitBuy != null)
+      .sort((a, b) => (b.profitFarm ?? -Infinity) - (a.profitFarm ?? -Infinity));
   }, [data, s]);
 
   const columns = [
     { key: 'item', label: 'Diário', value: (r) => r.full, render: (r) => <ItemCell id={r.full} onClick={() => setOpen(r.full)} sub={<span>T{r.t} · {r.j.label}</span>} /> },
-    { key: 'buy', label: 'Comprar vazio', num: true, value: (r) => r.buyEmpty, render: (r) => <span className="stack">{r.buyEmptyCity && <CityTag city={r.buyEmptyCity} small />}<span><Money v={r.buyEmpty} /><Age h={r.buyEmptyH} /></span></span> },
+    { key: 'buyEmpty', label: 'Comprar vazio', num: true, value: (r) => r.buyEmpty, render: (r) => <span className="stack">{r.buyEmptyCity && <CityTag city={r.buyEmptyCity} small />}<span><Money v={r.buyEmpty} /><Age h={r.buyEmptyH} /></span></span> },
+    { key: 'buyFull', label: 'Comprar cheio', num: true, value: (r) => r.buyFull, render: (r) => <span className="stack">{r.buyFullCity && <CityTag city={r.buyFullCity} small />}<span><Money v={r.buyFull} /><Age h={r.buyFullH} /></span></span> },
     { key: 'sell', label: 'Vender cheio', num: true, value: (r) => r.sellFull, render: (r) => <span className="stack">{r.sellFullCity && <CityTag city={r.sellFullCity} small />}<span><Money v={r.sellFull} /><Age h={r.sellFullH} /></span></span> },
-    { key: 'profit', label: 'Lucro por diário', num: true, value: (r) => r.profit, render: (r) => <Money v={r.profit} sign /> },
+    { key: 'profitFarm', label: 'Lucro Farm', num: true, value: (r) => r.profitFarm, render: (r) => <Money v={r.profitFarm} sign /> },
+    { key: 'profitBuy', label: 'Lucro Compra', num: true, value: (r) => r.profitBuy, render: (r) => <Money v={r.profitBuy} sign /> },
   ];
 
   return (
@@ -84,8 +95,8 @@ function Diarios() {
       </div>
       {prog && <Progress done={prog.d} total={prog.t} />}
       {err && <Notice kind="error">{err}</Notice>}
-      {data && <p className="result-meta">{rows.length} diários com lucro · compra o vazio, enche jogando, vende cheio · {data.when.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>}
-      {data && <SortTable columns={columns} rows={rows} initialSort={{ key: 'profit', dir: -1 }} rowKey={(r) => r.empty} empty="Sem preços para diários nessa seleção." />}
+      {data && <p className="result-meta">{rows.length} diários com preço · <b>Lucro Farm</b>: compra vazio → enche jogando → vende cheio · <b>Lucro Compra</b>: compra cheio barato → vende mais caro · {data.when.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>}
+      {data && <SortTable columns={columns} rows={rows} initialSort={{ key: 'profitFarm', dir: -1 }} rowKey={(r) => r.empty} empty="Sem preços para diários nessa seleção." />}
       {!data && !busy && <p className="empty-state">Clique em <b>Calcular diários</b> para ver o lucro de vender diários cheios.</p>}
       {open && <ItemModal id={open} onClose={() => setOpen(null)} />}
     </>
