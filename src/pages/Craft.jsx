@@ -18,7 +18,7 @@ export const productId = (base, e) => marketId(e > 0 ? `${base}@${e}` : base);
 export function craftMath({ recipe, ench, priceOf, sellPrice, s, cityBonus, focus, sellMode }) {
   const step = recipe.e[ench];
   const refine = REFINE_CATS.includes(recipe.c);
-  const bonus = cityBonus ? (refine ? s.rrRefine : s.rrCraft) : 0;
+  const bonus = typeof cityBonus === 'number' ? cityBonus : (cityBonus ? (refine ? s.rrRefine : s.rrCraft) : 0);
   const rrNo = returnRate(s, { cityBonus: bonus, focus: false });
   const rrFo = returnRate(s, { cityBonus: bonus, focus: true });
   let ret = 0, noRet = 0, missing = [];
@@ -56,11 +56,15 @@ export default function Craft() {
   );
 }
 
+const CALC_DEF = { n: 10, matCity: 'auto', sellCity: 'auto', bonus: 0, focus: false };
+
 function Calculator({ pick, setPick }) {
   const { s, set: setS } = useSettings();
   const { db } = useItems();
-  const [o, setO] = usePersisted('craft-calc', { n: 10, matCity: 'auto', sellCity: 'auto', bonus: false, focus: false });
-  const set = (p) => setO((x) => ({ ...x, ...p }));
+  const [_o, setO] = usePersisted('craft-calc', CALC_DEF);
+  // migra bonus boolean legado → número
+  const o = { ...CALC_DEF, ..._o, bonus: typeof _o?.bonus === 'boolean' ? (_o.bonus ? Math.round(s.rrCraft * 100) : 0) : (_o?.bonus ?? 0) };
+  const set = (p) => setO((x) => ({ ...CALC_DEF, ...x, ...p }));
   const [prices, setPrices] = useState(null);
   const [override, setOverride] = useState({});
   const [err, setErr] = useState(null);
@@ -86,7 +90,7 @@ function Calculator({ pick, setPick }) {
     let best = null, bestCost = Infinity;
     for (const c of BUY_CITIES) {
       const pOf = (id) => prices.m.get(priceKey(id, c, 1))?.sMin;
-      const { cost, missing } = craftMath({ recipe, ench, priceOf: pOf, sellPrice: 0, s, cityBonus: o.bonus, focus: o.focus, sellMode: 'instant' });
+      const { cost, missing } = craftMath({ recipe, ench, priceOf: pOf, sellPrice: 0, s, cityBonus: o.bonus / 100, focus: o.focus, sellMode: 'instant' });
       if (!missing.length && cost < bestCost) { bestCost = cost; best = c; }
     }
     return best;
@@ -116,7 +120,7 @@ function Calculator({ pick, setPick }) {
   const priceOf = (id) => override[id] ?? prices?.m.get(priceKey(id, matCity, 1))?.sMin;
   const sp = prices?.p.get(priceKey(prod, sellCity, 1));
   const sellPrice = override[prod] ?? (s.sellMode === 'instant' ? sp?.bMax : sp?.sMin);
-  const m = craftMath({ recipe, ench, priceOf, sellPrice, s, cityBonus: o.bonus, focus: o.focus, sellMode: s.sellMode });
+  const m = craftMath({ recipe, ench, priceOf, sellPrice, s, cityBonus: o.bonus / 100, focus: o.focus, sellMode: s.sellMode });
   const n = Math.max(1, o.n || 1);
 
   return (
@@ -158,7 +162,11 @@ function Calculator({ pick, setPick }) {
           <Field label="Como vender">
             <Segmented value={s.sellMode} onChange={(v) => setS({ sellMode: v })} options={[['order', 'Ordem'], ['instant', 'Direto']]} />
           </Field>
-          <label className="check"><input type="checkbox" checked={o.bonus} onChange={(e) => set({ bonus: e.target.checked })} /> Bônus</label>
+          <Field label="Bônus (%)">
+            <input type="number" min="0" max="300" step="0.1" className="n-input" value={o.bonus}
+              onChange={(e) => set({ bonus: +e.target.value || 0 })}
+              title="Bônus de retorno da cidade ou evento (ex.: 47.9 para bônus padrão de Bridgewatch)" />
+          </Field>
           <label className="check"><input type="checkbox" checked={o.focus} onChange={(e) => set({ focus: e.target.checked })} /> Foco</label>
         </div>
       </div>
@@ -172,11 +180,12 @@ function Calculator({ pick, setPick }) {
           <h3>Materiais por craft</h3>
           <div className="table-wrap">
             <table className="data compact">
-              <thead><tr><th>Material</th><th className="num">Qtd</th><th className="num">Preço em {matCity}</th><th className="num">Subtotal</th><th className="num">Para {n} crafts</th></tr></thead>
+              <thead><tr><th>Material</th><th className="num">Qtd/craft</th><th className="num">Preço em {matCity}</th><th className="num">Subtotal/craft</th><th className="num">Comprar ({n}×)</th><th className="num">Custo ({n}×)</th></tr></thead>
               <tbody>
                 {m.mats.map((x) => {
                   const live = prices?.m.get(priceKey(x.id, matCity, 1));
                   const buyQty = Math.ceil(x.n * n * (x.noReturn ? 1 : 1 - m.rr));
+                  const buyCost = x.price > 0 ? buyQty * x.price : null;
                   return (
                     <tr key={x.id}>
                       <td><ItemCell id={x.id} onClick={() => setModal(x.id)} sub={x.noReturn ? <span className="tag-warn">sem retorno</span> : null} /></td>
@@ -188,6 +197,7 @@ function Calculator({ pick, setPick }) {
                       </td>
                       <td className="num"><Money v={x.price > 0 ? x.price * x.n : null} /></td>
                       <td className="num">≈ {buyQty.toLocaleString('pt-BR')}</td>
+                      <td className="num"><Money v={buyCost} /></td>
                     </tr>
                   );
                 })}
@@ -196,12 +206,13 @@ function Calculator({ pick, setPick }) {
                 <tr className="total-row">
                   <td colSpan="3"><strong>Total por craft</strong></td>
                   <td className="num"><strong><Money v={m.ret + m.noRet} /></strong></td>
-                  <td className="num"><strong><Money v={(m.ret + m.noRet) * n} /></strong></td>
+                  <td />
+                  <td className="num"><strong><Money v={m.cost * n} /></strong></td>
                 </tr>
               </tfoot>
             </table>
           </div>
-          <p className="muted small">Você pode editar qualquer preço. A coluna direita desconta o retorno médio de {(m.rr * 100).toFixed(1)}%.</p>
+          <p className="muted small">Você pode editar qualquer preço. "Comprar (N×)" desconta o retorno médio de {(m.rr * 100).toFixed(1)}% — é a quantidade real a comprar.</p>
         </div>
 
         {/* Resultado */}
