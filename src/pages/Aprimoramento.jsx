@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { getPrices, priceKey } from '../lib/api';
+import { getPrices, priceKey, useAutoRefresh } from '../lib/api';
 import { ALL_CITIES, BUY_CITIES, GROUPS, SUB_LABELS } from '../lib/constants';
 import { netInstant, netOrder } from '../lib/calc';
 import { expandEnchants, idsOfGroup, subsOfGroup, useItems } from '../lib/items';
@@ -10,17 +10,19 @@ import { ItemModal } from '../components/ItemPanel';
 // Material de aprimoramento por nível de encantamento (a→b)
 const UPGRADE_MAT = { 1: 'RUNE', 2: 'SOUL', 3: 'RELIC' };
 
+const APRIM_DEF = { group: 'armas', sub: '', tiers: [4, 5, 6], step: 1, qty: 4, crafts: 1 };
+
 export default function Aprimoramento() {
   const { s, set: setS } = useSettings();
   const { db } = useItems();
-  const [f, setF] = usePersisted('aprimoramento', {
-    group: 'armas', sub: '', tiers: [4, 5, 6], step: 1, qty: 4,
-  });
-  const set = (p) => setF((o) => ({ ...o, ...p }));
+  const [_f, setF] = usePersisted('aprimoramento', APRIM_DEF);
+  const f = { ...APRIM_DEF, ..._f };
+  const set = (p) => setF((o) => ({ ...APRIM_DEF, ...o, ...p }));
   const [data, setData] = useState(null);
   const [prog, setProg] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  useAutoRefresh(run, !!data);
   const [open, setOpen] = useState(null);
 
   const subs = db ? subsOfGroup(f.group) : [];
@@ -78,9 +80,11 @@ export default function Aprimoramento() {
         if (sv > 0 && (sellDst == null || sv > sellDst)) { sellDst = sv; sellDstH = svH; sellDstCity = c; }
       }
 
-      const matCost = buyMat != null ? buyMat * data.f.qty : null;
-      const cost = buySrc != null && matCost != null ? buySrc + matCost : null;
-      const net = sellDst != null ? (s.sellMode === 'instant' ? netInstant(sellDst, s) : netOrder(sellDst, s)) : null;
+      const crafts = data.f.crafts ?? 1;
+      const matCost = buyMat != null ? buyMat * data.f.qty * crafts : null;
+      const cost = buySrc != null && matCost != null ? buySrc * crafts + matCost : null;
+      const netPer = sellDst != null ? (s.sellMode === 'instant' ? netInstant(sellDst, s) : netOrder(sellDst, s)) : null;
+      const net = netPer != null ? netPer * crafts : null;
       const profit = cost != null && net != null ? net - cost : null;
       return { base, srcId, dstId, matId, tier: +tier, buySrc, buySrcH, buySrcCity, buyMat, buyMatH, buyMatCity, matCost, sellDst, sellDstH, sellDstCity, cost, net, profit, margin: profit != null && cost > 0 ? profit / cost : null };
     }).filter(Boolean).filter((r) => r.profit != null);
@@ -95,7 +99,7 @@ export default function Aprimoramento() {
       render: (r) => <span className="stack">{r.buySrcCity && <CityTag city={r.buySrcCity} small />}<span><Money v={r.buySrc} />{r.buySrcH != null && <Age h={r.buySrcH} />}</span></span>,
     },
     {
-      key: 'mat', label: `${f.qty}× ${matLabel}`, num: true, value: (r) => r.matCost,
+      key: 'mat', label: `${f.qty * (f.crafts > 1 ? f.crafts : 1)}× ${matLabel}`, num: true, value: (r) => r.matCost,
       render: (r) => <span className="stack">{r.buyMatCity && <CityTag city={r.buyMatCity} small />}<span><Money v={r.matCost} />{r.buyMatH != null && <Age h={r.buyMatH} />}</span></span>,
     },
     {
@@ -136,6 +140,10 @@ export default function Aprimoramento() {
             <input type="number" min="1" max="64" value={f.qty} onChange={(e) => set({ qty: +e.target.value || 1 })}
               title="Varia por tipo de item: ~4 para 1H, ~8 para 2H, ~4 para armaduras" />
           </Field>
+          <Field label="Quantidade de encantamentos">
+            <input type="number" min="1" max="1000" value={f.crafts} onChange={(e) => set({ crafts: +e.target.value || 1 })}
+              title="Total de encantamentos que você quer fazer — multiplica custo e lucro" />
+          </Field>
         </div>
         <div className="filters-grid two">
           <Field label="Tiers"><Chips options={[4, 5, 6, 7, 8]} value={f.tiers} onChange={(v) => set({ tiers: v })} render={(t) => 'T' + t} /></Field>
@@ -151,7 +159,7 @@ export default function Aprimoramento() {
       </div>
       {prog && <Progress done={prog.d} total={prog.t} />}
       {err && <Notice kind="error">{err}</Notice>}
-      {data && <p className="result-meta">{rows.length} itens com lucro calculado · ajuste a <b>Quantidade de materiais</b> conforme o tipo de item (1H≈4, 2H≈8) · {data.when.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>}
+      {data && <p className="result-meta">{rows.length} itens com lucro calculado{data.f.crafts > 1 ? ` · ${data.f.crafts}× encantamentos` : ''} · ajuste a <b>Qtd. materiais</b> conforme o tipo (1H≈4, 2H≈8) · {data.when.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>}
       {data && <SortTable columns={columns} rows={rows} initialSort={{ key: 'profit', dir: -1 }} rowKey={(r) => r.dstId}
         empty="Sem preços para calcular. Mude a categoria, tier ou nível de aprimoramento." />}
       {!data && !busy && <p className="empty-state">Escolha a categoria e clique em <b>Calcular aprimoramento</b>.</p>}

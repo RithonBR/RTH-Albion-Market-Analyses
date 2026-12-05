@@ -1,24 +1,26 @@
 import { useMemo, useState } from 'react';
-import { getPrices, priceKey } from '../lib/api';
+import { getPrices, priceKey, useAutoRefresh } from '../lib/api';
 import { BUY_CITIES, RESOURCES } from '../lib/constants';
 import { netInstant, netOrder, stationCost } from '../lib/calc';
 import { useItems } from '../lib/items';
 import { usePersisted, useSettings } from '../lib/settings';
 import { Age, Chips, CityTag, Field, Money, Notice, Pct, Progress, Segmented, SortTable } from '../components/ui';
 
-// Transmutação: 2× T(n) refinado → 1× T(n+1) refinado (na estação de transmutação)
-// A receita usa APENAS recursos refinados, sem brutos.
+// Transmutação: 1× T(n) refinado + taxa de prata → 1× T(n+1) refinado (na estação de transmutação)
 const TIERS_SRC = [4, 5, 6, 7];
+const TRANS_DEF = { res: RESOURCES.map((r) => r.id), tiers: [4, 5, 6], silverTax: 0 };
 
 export default function Transmutacao() {
   const { s, set: setS } = useSettings();
   const { db } = useItems();
-  const [f, setF] = usePersisted('transmutacao', { res: RESOURCES.map((r) => r.id), tiers: [4, 5, 6] });
-  const set = (p) => setF((o) => ({ ...o, ...p }));
+  const [_f, setF] = usePersisted('transmutacao', TRANS_DEF);
+  const f = { ...TRANS_DEF, ..._f };
+  const set = (p) => setF((o) => ({ ...TRANS_DEF, ...o, ...p }));
   const [data, setData] = useState(null);
   const [prog, setProg] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  useAutoRefresh(run, !!data);
 
   const plan = () => {
     const rows = [];
@@ -54,7 +56,7 @@ export default function Transmutacao() {
         const svH = s.sellMode === 'instant' ? pd?.bMaxH : pd?.sMinH;
         if (sv > 0 && (sellDst == null || sv > sellDst)) { sellDst = sv; sellDstH = svH; sellDstCity = c; }
       }
-      const cost = buySrc != null ? buySrc * 2 : null;
+      const cost = buySrc != null ? buySrc + f.silverTax : null;
       const fee = db ? stationCost(db.values[r.dst] ?? 0, s) : 0;
       const net = sellDst != null ? (s.sellMode === 'instant' ? netInstant(sellDst, s) : netOrder(sellDst, s)) : null;
       const profit = cost != null && net != null ? net - cost - fee : null;
@@ -63,7 +65,7 @@ export default function Transmutacao() {
   }, [data, s, db]);
 
   const columns = [
-    { key: 'src', label: 'Origem', value: (r) => r.src, render: (r) => <span className="stack">{r.buySrcCity && <CityTag city={r.buySrcCity} small />}<span>2× T{r.t} {r.R.label}{r.buySrc > 0 && <> = <Money v={r.buySrc * 2} /></>}{r.buySrcH != null && <Age h={r.buySrcH} />}</span></span> },
+    { key: 'src', label: 'Origem', value: (r) => r.src, render: (r) => <span className="stack">{r.buySrcCity && <CityTag city={r.buySrcCity} small />}<span>1× T{r.t} {r.R.label}{r.buySrc > 0 && <> = <Money v={r.buySrc} /></>}{r.buySrcH != null && <Age h={r.buySrcH} />}</span></span> },
     { key: 'dst', label: 'Resultado', value: (r) => r.dst, render: (r) => <span className="stack">{r.sellDstCity && <CityTag city={r.sellDstCity} small />}<span>1× T{r.t + 1} {r.R.label}{r.sellDst > 0 && <> = <Money v={r.sellDst} /></>}{r.sellDstH != null && <Age h={r.sellDstH} />}</span></span> },
     { key: 'fee', label: 'Taxa estação', num: true, value: (r) => r.fee, render: (r) => <Money v={r.fee} /> },
     { key: 'profit', label: 'Lucro', num: true, value: (r) => r.profit, render: (r) => <Money v={r.profit} sign /> },
@@ -74,7 +76,7 @@ export default function Transmutacao() {
     <section className="page">
       <header className="page-head">
         <h1>Transmutação</h1>
-        <p>Converte 2× recurso refinado T(n) → 1× T(n+1) na estação de transmutação. Compra no menor preço das cidades, vende no maior.</p>
+        <p>Converte 1× recurso refinado T(n) + taxa de prata → 1× T(n+1) na estação de transmutação. Informe a taxa cobrada pela estação e clique em calcular.</p>
       </header>
       <div className="panel filters">
         <div className="filters-grid two">
@@ -86,6 +88,10 @@ export default function Transmutacao() {
           </Field>
         </div>
         <div className="row wrap gap end">
+          <Field label="Taxa de prata (silver)">
+            <input type="number" min="0" value={f.silverTax} onChange={(e) => set({ silverTax: +e.target.value || 0 })}
+              title="Custo fixo em prata cobrado pela estação de transmutação" style={{ width: 110 }} />
+          </Field>
           <Field label="Como vender">
             <Segmented value={s.sellMode} onChange={(v) => setS({ sellMode: v })} options={[['order', 'Ordem de venda'], ['instant', 'Venda direta']]} />
           </Field>

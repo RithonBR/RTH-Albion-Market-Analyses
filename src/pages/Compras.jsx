@@ -16,6 +16,9 @@ export default function Compras() {
   const [perm, setPerm] = useState(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
   const setCfg = (p) => a.setCfg((c) => ({ ...c, ...p }));
   const upd = (i, p) => a.setWatch((w) => w.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const baseId = (id) => id.split('@')[0];
+  const enchOf = (id) => id.includes('@') ? +id.split('@')[1] : 0;
+  const withEnch = (id, e) => e > 0 ? `${baseId(id)}@${e}` : baseId(id);
 
   useEffect(() => { if (!a.lastCheck && a.watch.length) a.check(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -116,7 +119,7 @@ export default function Compras() {
             <div className="table-wrap">
               <table className="data">
                 <thead><tr>
-                  <th>Item</th><th>Qualidade</th><th className="num">Alvo</th><th>Mais barato em</th><th className="num">Preço</th>
+                  <th>Item</th><th>Enc.</th><th>Qualidade</th><th className="num">Alvo</th><th>Mais barato em</th><th className="num">Preço</th>
                   <th className="num">Média 7 dias</th><th className="num">vs. média</th><th>Status</th><th className="num">Ordem de compra → venda</th><th />
                 </tr></thead>
                 <tbody>
@@ -126,6 +129,15 @@ export default function Compras() {
                     return (
                       <tr key={w.id + i} className={r?.buy ? 'hot' : ''}>
                         <td><ItemCell id={w.id} q={w.q} onClick={() => setOpen(w)} /></td>
+                        <td>
+                          <select value={enchOf(w.id)} onChange={(e) => upd(i, { id: withEnch(w.id, +e.target.value) })} aria-label="Encantamento">
+                            <option value={0}>.0</option>
+                            <option value={1}>.1</option>
+                            <option value={2}>.2</option>
+                            <option value={3}>.3</option>
+                            <option value={4}>.4</option>
+                          </select>
+                        </td>
                         <td>
                           <select value={w.q} onChange={(e) => upd(i, { q: +e.target.value })} aria-label="Qualidade">
                             {QUALITIES.map((l, k) => <option key={l} value={k + 1}>{l}</option>)}
