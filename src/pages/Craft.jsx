@@ -6,7 +6,7 @@ import { idsOfGroup, itemValueOf, subsOfGroup, useItems } from '../lib/items';
 import { usePersisted, useSettings } from '../lib/settings';
 import { Age, Chips, CityTag, Field, ItemCell, ItemSearch, Money, Notice, Pct, Progress, Segmented, SortTable } from '../components/ui';
 import { ItemModal } from '../components/ItemPanel';
-import CadeiaCompleta from './CadeiaCompleta';
+
 
 const REFINE_CATS = ['wood', 'ore', 'hide', 'fiber', 'rock'];
 
@@ -48,10 +48,9 @@ export default function Craft() {
         <h1>Craft</h1>
         <p>Receitas de todos os itens do jogo, com retorno de recursos, foco e taxa da estação.</p>
       </header>
-      <Segmented value={tab} onChange={setTab} options={[['calc', 'Calculadora'], ['rank', 'Ranking por categoria'], ['cadeia', 'Cadeia completa']]} />
+      <Segmented value={tab} onChange={setTab} options={[['calc', 'Calculadora'], ['rank', 'Ranking por categoria']]} />
       {tab === 'calc' && <Calculator pick={pick} setPick={setPick} />}
       {tab === 'rank' && <Ranking onOpen={(id, e) => { setPick({ id, e }); setTab('calc'); }} />}
-      {tab === 'cadeia' && <CadeiaCompleta />}
     </section>
   );
 }
