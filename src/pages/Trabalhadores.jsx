@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { getPrices, priceKey } from '../lib/api';
+import { getPrices, priceKey, useAutoRefresh } from '../lib/api';
 import { ALL_CITIES, BUY_CITIES } from '../lib/constants';
 import { usePersisted, useSettings } from '../lib/settings';
 import { Age, Chips, CityTag, Field, Money, Notice, Progress, Segmented, SortTable } from '../components/ui';
@@ -188,6 +188,7 @@ export default function Trabalhadores() {
   const [busy, setBusy]  = useState(false);
   const [prog, setProg]  = useState(null);
   const [err, setErr]    = useState(null);
+  useAutoRefresh(run, !!data);
 
   async function run() {
     setErr(null); setBusy(true); setData(null);

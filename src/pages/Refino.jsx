@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { getHistory, getPrices, priceKey } from '../lib/api';
+import { getHistory, getPrices, priceKey, useAutoRefresh } from '../lib/api';
 import { BUY_CITIES, RESOURCES } from '../lib/constants';
 import { netInstant, netOrder, resId, returnRate, stationCost } from '../lib/calc';
 import { useItems } from '../lib/items';
@@ -18,6 +18,7 @@ export default function Refino() {
   const [prog, setProg] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  useAutoRefresh(run, !!data);
   const [open, setOpen] = useState(null);
 
   const plan = () => {

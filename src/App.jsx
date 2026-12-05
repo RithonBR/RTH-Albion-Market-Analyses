@@ -98,6 +98,7 @@ function TopBar({ page, onMenuToggle, menuOpen }) {
 
   function handleRefresh() {
     clearCache();
+    window.dispatchEvent(new CustomEvent('albion-refresh'));
     setRefreshed(true);
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => setRefreshed(false), 2000);

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { getHistory, getPrices, priceKey } from '../lib/api';
+import { getHistory, getPrices, priceKey, useAutoRefresh } from '../lib/api';
 import { ALL_CITIES, BUY_CITIES } from '../lib/constants';
 import { returnRate, taxOf } from '../lib/calc';
 import { useItems } from '../lib/items';
@@ -107,6 +107,7 @@ function TabPlantas({ s, onOpen }) {
   const [prog, setProg] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  useAutoRefresh(run, !!data);
 
   const pairs = useMemo(() => {
     if (!db) return [];
@@ -221,6 +222,7 @@ function TabAnimais({ s, onOpen }) {
   const [prog, setProg] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  useAutoRefresh(run, !!data);
 
   // Premium dobra produção; foco reduz consumo de alimento via returnRate
   const effectiveProdQty = f.premium ? f.prodQty * 2 : f.prodQty;
@@ -375,6 +377,7 @@ function TabSelaria({ s, onOpen }) {
   const [prog, setProg] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  useAutoRefresh(run, !!data);
 
   const triples = f.onlyKennel ? MOUNT_TRIPLES.filter((t) => t.kennel) : MOUNT_TRIPLES;
 

@@ -1,5 +1,6 @@
 // Cliente da API do Albion Online Data Project (https://www.albion-online-data.com)
 // Limite da API: ~180 requisições por minuto por pessoa. Aqui: até 4 em paralelo e cache de 3 minutos.
+import { useEffect, useRef } from 'react';
 import { ageHours } from './calc';
 
 const OVERRIDE = import.meta.env.VITE_API_BASE; // só para testes locais
@@ -116,6 +117,19 @@ export async function getGold(server, days = 30, { fresh } = {}) {
 }
 
 export function clearCache() { cache.clear(); }
+
+// Hook: re-executa run() automaticamente quando o botão ↺ for clicado, se já houver dados na tela.
+export function useAutoRefresh(run, hasData) {
+  const runRef = useRef(run);
+  useEffect(() => { runRef.current = run; });
+  const hasDataRef = useRef(hasData);
+  useEffect(() => { hasDataRef.current = hasData; }, [hasData]);
+  useEffect(() => {
+    const handler = () => { if (hasDataRef.current) runRef.current(); };
+    window.addEventListener('albion-refresh', handler);
+    return () => window.removeEventListener('albion-refresh', handler);
+  }, []);
+}
 
 /** Volume diário médio (itens/dia) a partir de entradas de getHistory para um item */
 export function dailyVol(entries, days = 7) {

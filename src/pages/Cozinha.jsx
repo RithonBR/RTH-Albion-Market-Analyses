@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { getHistory, getPrices, priceKey } from '../lib/api';
+import { getHistory, getPrices, priceKey, useAutoRefresh } from '../lib/api';
 import { ALL_CITIES, BM, BUY_CITIES, SUB_LABELS } from '../lib/constants';
 import { craftMath, marketId, productId } from './Craft';
 import { useItems } from '../lib/items';
@@ -18,6 +18,7 @@ export default function Cozinha() {
   const [prog, setProg] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  useAutoRefresh(run, !!data);
   const [open, setOpen] = useState(null);
 
   async function run() {
