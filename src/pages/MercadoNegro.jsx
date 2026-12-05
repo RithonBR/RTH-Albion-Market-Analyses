@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { getPrices, priceKey } from '../lib/api';
+import { getPrices, priceKey, useAutoRefresh } from '../lib/api';
 import { BM, BUY_CITIES, GROUPS, SUB_LABELS } from '../lib/constants';
 import { netInstant } from '../lib/calc';
 import { craftMath, marketId, productId } from './Craft';
-import { idsOfGroup, subsOfGroup, useItems } from '../lib/items';
+import { idsOfGroup, itemName, subsOfGroup, useItems } from '../lib/items';
 import { usePersisted, useSettings } from '../lib/settings';
 import { Age, Chips, CityTag, Field, ItemCell, Money, Notice, Pct, Progress, SortTable } from '../components/ui';
 import { ItemModal } from '../components/ItemPanel';
@@ -20,6 +20,7 @@ export default function MercadoNegro() {
   const [prog, setProg] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  useAutoRefresh(run, !!data);
   const [open, setOpen] = useState(null);
 
   async function run() {
@@ -130,6 +131,7 @@ export default function MercadoNegro() {
       {err && <Notice kind="error">{err}</Notice>}
       {data && <p className="result-meta">{rows.length} itens com preço no BM · venda instantânea para as ordens do BM · {data.when.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>}
       {data && <SortTable columns={columns} rows={rows} initialSort={{ key: 'profit', dir: -1 }} rowKey={(r) => r.prod}
+        searchable rowSearch={(r) => itemName(r.prod) + ' ' + r.prod}
         empty="Nenhum item com preço no BM para esses filtros. O BM pode estar sem ordens — tente outro tier ou categoria." />}
       {!data && !busy && <p className="empty-state">Escolha uma categoria e clique em <b>Calcular Mercado Negro</b>.</p>}
       {open && <ItemModal id={open} onClose={() => setOpen(null)} />}
