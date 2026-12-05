@@ -104,23 +104,6 @@ npm run build
 
 ---
 
-## Deploy
-
-### Netlify (arraste e solte)
-1. Rode `npm run build` para gerar a pasta `dist/`.
-2. Acesse [app.netlify.com/drop](https://app.netlify.com/drop) e arraste a pasta `dist/`.
-3. Pronto. Em *Site configuration → Change site name* você personaliza o endereço.
-
-### Vercel / Netlify via GitHub (atualiza automático)
-1. Suba o repositório no GitHub (sem `node_modules` e sem `dist`).
-2. No Vercel ou Netlify, conecte o repositório.
-3. As plataformas detectam o Vite automaticamente:
-   - **Build command:** `npm run build`
-   - **Output directory:** `dist`
-4. Clique em *Deploy* — a cada push o site é atualizado automaticamente.
-
----
-
 ## Atualizar receitas após patch do jogo
 
 Quando a Sandbox Interactive lança um patch com itens novos:
