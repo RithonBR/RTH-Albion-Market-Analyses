@@ -97,9 +97,6 @@ npm install
 npm run dev
 # → abre em http://localhost:5173 com hot-reload
 
-# 4. Gere o build de produção
-npm run build
-# → pasta dist/ pronta para deploy
 ```
 
 ---
