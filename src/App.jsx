@@ -13,6 +13,7 @@ import Gold from './pages/Gold';
 import Home from './pages/Home';
 import Item from './pages/Item';
 import Refino from './pages/Refino';
+import RefinoVenda from './pages/RefinoVenda';
 import TopItems from './pages/TopItems';
 import Transmutacao from './pages/Transmutacao';
 import Cliente from './pages/Cliente';
@@ -35,6 +36,7 @@ const NAV_ICONS = {
   flip:         <I><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></I>,
   craft:        <I><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></I>,
   refino:       <I><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></I>,
+  refinovenda:  <I><path d="M6 3h12l4 6-10 13L2 9Z"/><path d="M11 3 8 9l4 13 4-13-3-6"/><path d="M2 9h20"/></I>,
   transmutacao: <I><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></I>,
   aprimoramento:<I><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></I>,
   topitems:     <I><path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/></I>,
@@ -51,7 +53,7 @@ const NAV_ICONS = {
 };
 
 const NAV = [
-  ['flip', 'Flip'], ['craft', 'Craft'], ['refino', 'Refino'], ['transmutacao', 'Transmutação'],
+  ['flip', 'Flip'], ['craft', 'Craft'], ['refino', 'Refino'], ['refinovenda', 'Refino a Venda'], ['transmutacao', 'Transmutação'],
   ['aprimoramento', 'Encantar'], ['topitems', 'Top Items'], ['compras', 'Compras'],
   ['mercadonegro', 'Mercado Negro'], ['cozinha', 'Cozinha'], ['fazenda', 'Fazenda'],
   ['ledger', 'Trades'], ['trabalhadores', 'Trabalhadores'], ['gold', 'Gold'], ['utilitarios', 'Utilitários'], ['item', 'Itens'], ['cliente', 'Cliente'],
@@ -143,7 +145,7 @@ function Shell() {
   useEffect(() => { setSidebarOpen(false); }, [page]);
 
   const view = {
-    '': <Home />, flip: <Flip />, craft: <Craft />, refino: <Refino />, compras: <Compras />, gold: <Gold />,
+    '': <Home />, flip: <Flip />, craft: <Craft />, refino: <Refino />, refinovenda: <RefinoVenda />, compras: <Compras />, gold: <Gold />,
     transmutacao: <Transmutacao />, aprimoramento: <Aprimoramento />, topitems: <TopItems />, utilitarios: <Utilitarios />, cliente: <Cliente />,
     mercadonegro: <MercadoNegro />, cozinha: <Cozinha />, fazenda: <Fazenda />, ledger: <Ledger />, trabalhadores: <Trabalhadores />,
     item: <Item id={arg ? decodeURIComponent(arg) : null} />, ajustes: <Ajustes />,
