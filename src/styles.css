@@ -129,7 +129,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--silver);
 .city-chip.on { font-weight: 700; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
-.segmented { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); flex-wrap: wrap; align-self: flex-start; }
+.segmented { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); align-self: flex-start; }
 .segmented button { white-space: nowrap; }
 .segmented button { padding: 7px 12px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: 600 14px var(--body); cursor: pointer; }
 .segmented button.on { background: var(--silver); color: var(--bg); }
