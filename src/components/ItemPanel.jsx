@@ -8,8 +8,13 @@ import { Age, CityTag, Money, Notice, Segmented } from './ui';
 
 const PERIODS = [['1', '24 h'], ['7', '7 dias'], ['30', '30 dias']];
 
-export default function ItemPanel({ id, q: q0 = 1 }) {
+export default function ItemPanel({ id: idProp, q: q0 = 1 }) {
   const { s } = useSettings();
+  // separa base do encantamento embutido no ID (ex: T6_2H_AXE@1 → base=T6_2H_AXE, ench=1)
+  const baseId = idProp.includes('@') ? idProp.split('@')[0] : idProp;
+  const initEnch = idProp.includes('@') ? +idProp.split('@')[1] : 0;
+  const [ench, setEnch] = useState(initEnch);
+  const id = ench > 0 ? `${baseId}@${ench}` : baseId;
   const [q, setQ] = useState(q0);
   const [days, setDays] = useState('30');
   const [prices, setPrices] = useState(null);
@@ -43,12 +48,18 @@ export default function ItemPanel({ id, q: q0 = 1 }) {
           <h2>{itemName(id)}</h2>
           <p className="muted">Tier {tierLabel(id)} · <code>{id}</code></p>
         </div>
-        <label className="field inline">
-          <span className="field-label">Qualidade</span>
-          <select value={q} onChange={(e) => setQ(+e.target.value)}>
-            {QUALITIES.map((l, i) => <option key={l} value={i + 1}>{l}</option>)}
-          </select>
-        </label>
+        <div className="item-head-controls">
+          <label className="field inline">
+            <span className="field-label">Encantamento</span>
+            <Segmented value={String(ench)} onChange={(v) => setEnch(+v)} options={[['0','.0'],['1','.1'],['2','.2'],['3','.3'],['4','.4']]} />
+          </label>
+          <label className="field inline">
+            <span className="field-label">Qualidade</span>
+            <select value={q} onChange={(e) => setQ(+e.target.value)}>
+              {QUALITIES.map((l, i) => <option key={l} value={i + 1}>{l}</option>)}
+            </select>
+          </label>
+        </div>
       </header>
       {err && <Notice kind="error">{err}</Notice>}
       <div className="table-wrap">
