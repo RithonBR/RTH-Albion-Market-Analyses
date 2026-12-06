@@ -36,12 +36,13 @@ export function baseOf(id) {
   return id.includes('_LEVEL') ? id : id.split('@')[0];
 }
 
-/** nome para exibição: "Espada Larga do Adepto" + ".1" quando encantado */
+/** nome para exibição: "Espada Larga do Adepto .1" quando encantado */
 export function itemName(id) {
   if (!db) return id;
+  const e = /@(\d)$/.exec(id)?.[1];
   const it = db.byId.get(id) || db.byId.get(baseOf(id));
   if (!it) return id;
-  return it.pt;
+  return e ? `${it.pt} .${e}` : it.pt;
 }
 
 export const tierLabel = (id) => {
@@ -55,7 +56,12 @@ export function iconUrl(id, q = 1) {
 
 export function search(query, { onlyRecipes = false, limit = 30 } = {}) {
   if (!db || !query.trim()) return [];
-  const words = norm(query).split(/\s+/).filter(Boolean);
+  // detecta sufixo de encantamento: "machada .1", "machada 1", "machada.1"
+  const enchSuffix = /[.\s]?([1-4])$/.exec(query.trim());
+  const enchLevel = enchSuffix ? +enchSuffix[1] : null;
+  const baseQuery = enchLevel !== null ? query.trim().slice(0, query.trim().length - enchSuffix[0].length).trim() : query;
+  const words = norm(baseQuery).split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
   const out = [];
   for (const it of db.list) {
     if (onlyRecipes && !db.recipes[it.id]) continue;
@@ -64,8 +70,16 @@ export function search(query, { onlyRecipes = false, limit = 30 } = {}) {
       if (out.length >= limit * 4) break;
     }
   }
-  // tier mais baixo e nomes mais curtos primeiro
-  return out.sort((a, b) => a.t - b.t || a.pt.length - b.pt.length).slice(0, limit);
+  const sorted = out.sort((a, b) => a.t - b.t || a.pt.length - b.pt.length);
+  if (enchLevel !== null) {
+    // retorna variantes encantadas no nível pedido
+    return sorted.slice(0, limit).map((it) => ({
+      ...it,
+      id: `${it.id}@${enchLevel}`,
+      pt: `${it.pt} .${enchLevel}`,
+    }));
+  }
+  return sorted.slice(0, limit);
 }
 
 /** IDs base de um grupo de categorias (Flip / Ranking) */
