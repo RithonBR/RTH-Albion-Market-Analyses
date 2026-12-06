@@ -267,7 +267,8 @@ td .age { margin-left: 8px; }
 
 /* ---------- craft ---------- */
 .craft-calc { display: flex; flex-direction: column; gap: 16px; }
-.calc-top { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.calc-top { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.calc-top .grow { order: -1; }
 .calc-top .item-cell img { width: 64px; height: 64px; }
 .calc-top .item-name { font: 700 24px var(--cond); }
 
@@ -279,8 +280,11 @@ td .age { margin-left: 8px; }
 
 /* Controles compactos */
 .calc-controls { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.refino-calc .calc-top { gap: 18px; }
+.refino-calc .calc-controls { border-top: none; padding-top: 0; margin-top: 8px; }
+.refino-calc .calc-route { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
 .calc-controls .field { margin: 0; }
-.calc-controls .check { align-self: center; padding-bottom: 2px; }
+.calc-controls .check { align-self: flex-end; padding-bottom: 6px; }
 .n-input { width: 72px; }
 
 .calc-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 16px; align-items: start; }

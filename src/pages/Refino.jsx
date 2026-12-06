@@ -11,6 +11,7 @@ const RAW_QTY = { 2: 1, 3: 2, 4: 2, 5: 3, 6: 4, 7: 5, 8: 5 };
 
 export default function Refino() {
   const [tab, setTab] = usePersisted('refino-aba', 'ranking');
+  const [pick, setPick] = usePersisted('refino-pick', { res: 'wood', t: 5, e: 0 });
   return (
     <section className="page">
       <header className="page-head">
@@ -18,13 +19,13 @@ export default function Refino() {
         <p>Bruto + refinado do tier abaixo, comprados na cidade de refino.</p>
       </header>
       <Segmented value={tab} onChange={setTab} options={[['ranking', 'Ranking de Refino'], ['calc', 'Calculadora']]} />
-      {tab === 'ranking' && <RefinoRanking />}
-      {tab === 'calc' && <RefinoCalc />}
+      {tab === 'ranking' && <RefinoRanking onOpen={(res, t, e) => { setPick({ res, t, e }); setTab('calc'); }} />}
+      {tab === 'calc' && <RefinoCalc pick={pick} setPick={setPick} />}
     </section>
   );
 }
 
-function RefinoRanking() {
+function RefinoRanking({ onOpen }) {
   const { s, set: setS } = useSettings();
   const { db } = useItems();
   const [f, setF] = usePersisted('refino', { res: RESOURCES.map((r) => r.id), tiers: [4, 5, 6, 7, 8], enchants: [0, 1], cityMode: 'auto', city: 'Martlock', sellCity: '', focus: false, n: 1000 });
@@ -34,7 +35,6 @@ function RefinoRanking() {
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
   useAutoRefresh(run, !!data);
-  const [open, setOpen] = useState(null);
 
   const plan = () => {
     const rows = [];
@@ -61,10 +61,11 @@ function RefinoRanking() {
       const rows = plan();
       if (!rows.length) throw new Error('Marque ao menos um recurso, tier e encantamento.');
       const ids = rows.flatMap((r) => [r.prod, r.raw, r.lower]);
-      const baseCities = [...new Set(rows.flatMap((r) => [r.city, r.sellCity]))];
-      const cities = f.sellCity === 'best' ? [...new Set([...baseCities, ...BUY_CITIES])] : baseCities;
+      const sellBaseCities = [...new Set(rows.map((r) => r.sellCity).filter(Boolean))];
+      const sellCities = f.sellCity === 'best' ? BUY_CITIES : sellBaseCities;
+      // Sempre busca materiais em todas as cidades para encontrar a mais barata
+      const cities = [...new Set([...BUY_CITIES, ...sellCities])];
       const prodIds = [...new Set(rows.map((r) => r.prod))];
-      const sellCities = f.sellCity === 'best' ? BUY_CITIES : baseCities;
       const [map, hist] = await Promise.all([
         getPrices(s.server, ids, cities, [1], { onProgress: (d, t) => setProg({ d, t }) }),
         getHistory(s.server, prodIds, sellCities, 1, 7, 24),
@@ -85,12 +86,25 @@ function RefinoRanking() {
     }
     return data.rows.map((r) => {
       const g = (id, c) => data.map.get(priceKey(id, c, 1));
-      const pr = g(r.raw, r.city), pl = r.lower ? g(r.lower, r.city) : null;
       const bonus = r.city === r.R.city ? s.rrRefine : 0;
       const rrNo = returnRate(s, { cityBonus: bonus }), rrFo = returnRate(s, { cityBonus: bonus, focus: true });
       const rr = f.focus ? rrFo : rrNo;
-      const ok = pr?.sMin > 0 && (!r.lower || pl?.sMin > 0);
-      const gross = ok ? pr.sMin * r.qRaw + (r.lower ? pl.sMin * r.qLow : 0) : null;
+      // Encontra a cidade mais barata para cada material
+      let cheapRawCity = null, cheapRawPrice = null;
+      for (const c of BUY_CITIES) {
+        const p = data.map.get(priceKey(r.raw, c, 1))?.sMin;
+        if (p > 0 && (cheapRawPrice == null || p < cheapRawPrice)) { cheapRawPrice = p; cheapRawCity = c; }
+      }
+      let cheapLowCity = null, cheapLowPrice = null;
+      if (r.lower) {
+        for (const c of BUY_CITIES) {
+          const p = data.map.get(priceKey(r.lower, c, 1))?.sMin;
+          if (p > 0 && (cheapLowPrice == null || p < cheapLowPrice)) { cheapLowPrice = p; cheapLowCity = c; }
+        }
+      }
+      const pr = g(r.raw, r.city), pl = r.lower ? g(r.lower, r.city) : null;
+      const ok = cheapRawPrice > 0 && (!r.lower || cheapLowPrice > 0);
+      const gross = ok ? cheapRawPrice * r.qRaw + (r.lower ? cheapLowPrice : 0) : null;
       const fee = stationCost(db?.values[r.prod] ?? 2 ** (r.t + r.e), s);
       let sell, sellH, bestSellCity;
       if (r.sellBest) {
@@ -108,18 +122,22 @@ function RefinoRanking() {
       const cost = gross != null ? gross * (1 - rr) + fee : null;
       const profit = cost != null && net != null ? net - cost : null;
       const perFocus = gross != null && r.focus ? (gross * (rrFo - rrNo)) / r.focus : null;
-      const ages = [pr?.sMinH, pl?.sMinH, sellH].filter((h) => h != null);
+      const rawLive = g(r.raw, cheapRawCity || r.city);
+      const lowLive = r.lower ? g(r.lower, cheapLowCity || r.city) : null;
+      const ages = [rawLive?.sMinH, lowLive?.sMinH, sellH].filter((h) => h != null);
       const sc = bestSellCity || r.sellCity;
       const vol = sc ? (volMap.get(r.prod + '|' + sc) || 0) : 0;
-      return { ...r, pr, pl, sell, sellH, bestSellCity, cost, net, profit, margin: profit != null ? profit / cost : null, rr, perFocus, maxAge: ages.length ? Math.max(...ages) : null, bonus: bonus > 0, vol };
+      return { ...r, pr, pl, cheapRawPrice, cheapRawCity, cheapLowPrice, cheapLowCity, rawLive, lowLive, sell, sellH, bestSellCity, cost, net, profit, margin: profit != null ? profit / cost : null, rr, perFocus, maxAge: ages.length ? Math.max(...ages) : null, bonus: bonus > 0, vol };
     });
   }, [data, s, f.focus, db]);
 
   const columns = [
-    { key: 'item', label: 'Refinado', value: (r) => r.prod, render: (r) => <ItemCell id={r.prod} onClick={() => setOpen(r.prod)} /> },
+    { key: 'item', label: 'Refinado', value: (r) => r.prod, render: (r) => <ItemCell id={r.prod} onClick={() => onOpen(r.R.id, r.t, r.e)} /> },
     { key: 'city', label: 'Refinar em', value: (r) => r.city, render: (r) => <span className="stack"><CityTag city={r.city} small />{r.bonus && <small className="pos">+bônus</small>}</span> },
-    { key: 'raw', label: 'Bruto', num: true, value: (r) => r.pr?.sMin, render: (r) => <>{r.qRaw} × <Money v={r.pr?.sMin || null} /></> },
-    { key: 'lower', label: 'Tier abaixo', num: true, value: (r) => r.pl?.sMin, render: (r) => (r.lower ? <>1 × <Money v={r.pl?.sMin || null} /></> : <span className="muted">—</span>) },
+    { key: 'raw', label: 'Bruto', num: true, value: (r) => r.cheapRawPrice,
+      render: (r) => <span className="stack">{r.cheapRawCity && <CityTag city={r.cheapRawCity} small />}<span>{r.qRaw} × <Money v={r.cheapRawPrice || null} /></span></span> },
+    { key: 'lower', label: 'Tier abaixo', num: true, value: (r) => r.cheapLowPrice,
+      render: (r) => r.lower ? <span className="stack">{r.cheapLowCity && <CityTag city={r.cheapLowCity} small />}<span>1 × <Money v={r.cheapLowPrice || null} /></span></span> : <span className="muted">—</span> },
     { key: 'cost', label: 'Custo por unid.', num: true, value: (r) => r.cost, render: (r) => <Money v={r.cost} /> },
     { key: 'sell', label: 'Venda', num: true, value: (r) => r.sell, render: (r) => <span className="stack">{r.bestSellCity && <CityTag city={r.bestSellCity} small />}<span><Money v={r.sell || null} />{r.sell > 0 && <Age h={r.sellH} />}</span></span> },
     { key: 'profit', label: 'Lucro por unid.', num: true, value: (r) => r.profit, render: (r) => <Money v={r.profit} sign /> },
@@ -167,15 +185,15 @@ function RefinoRanking() {
       {err && <Notice kind="error">{err}</Notice>}
       {data && <p className="result-meta">Retorno: {(returnRate(s, { cityBonus: s.rrRefine, focus: f.focus }) * 100).toFixed(1)}% na cidade especialista, {(returnRate(s, { focus: f.focus }) * 100).toFixed(1)}% nas outras · {data.when.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>}
       {data && <SortTable columns={columns} rows={rows} initialSort={{ key: 'margin', dir: -1 }} rowKey={(r) => r.prod + r.city} />}
+      {data && <p className="result-meta muted small">Clique num item para abrir na calculadora.</p>}
       {!data && !busy && <p className="empty-state">Clique em <b>Calcular refino</b> para comparar todos os recursos de uma vez.</p>}
-      {open && <ItemModal id={open} onClose={() => setOpen(null)} />}
     </>
   );
 }
 
-const RCALC_DEF = { res: 'wood', t: 5, e: 0, matCity: 'auto', sellCity: 'auto', focus: false, n: 10 };
+const RCALC_DEF = { matCity: 'auto', sellCity: 'auto', focus: false, n: 10, bonus: 0 };
 
-function RefinoCalc() {
+function RefinoCalc({ pick, setPick }) {
   const { s, set: setS } = useSettings();
   const { db } = useItems();
   const [_o, setO] = usePersisted('refino-calc', RCALC_DEF);
@@ -186,10 +204,10 @@ function RefinoCalc() {
   const [err, setErr] = useState(null);
   const [modal, setModal] = useState(null);
 
-  const R = RESOURCES.find((r) => r.id === o.res) || RESOURCES[0];
-  const t = Math.max(2, Math.min(8, o.t));
+  const R = RESOURCES.find((r) => r.id === pick.res) || RESOURCES[0];
+  const t = Math.max(2, Math.min(8, pick.t));
   const canEnchant = t >= 4 && R.id !== 'rock';
-  const e = canEnchant ? o.e : 0;
+  const e = canEnchant ? pick.e : 0;
   const prodId = resId(R.ref, t, e);
   const rawId = resId(R.raw, t, e);
   const lowerId = t >= 3 ? resId(R.ref, t - 1, t - 1 >= 4 ? e : 0) : null;
@@ -230,18 +248,35 @@ function RefinoCalc() {
     return best;
   }, [prices, prodId, s]);
 
-  const matCity = o.matCity === 'auto' ? (autoMatCity || BUY_CITIES[0]) : o.matCity;
+  const isMulti = o.matCity === 'multi';
+  const matCity = isMulti ? null : (o.matCity === 'auto' ? (autoMatCity || BUY_CITIES[0]) : o.matCity);
   const sellCity = o.sellCity === 'auto' ? (autoSellCity || ALL_CITIES[0]) : o.sellCity;
-  const cityBonus = matCity === R.city ? s.rrRefine : 0;
+
+  // Em modo multi: encontra a cidade mais barata por material
+  const cheapOf = useMemo(() => {
+    if (!prices) return () => ({ city: null, price: null, live: null });
+    return (id) => {
+      let bestCity = null, bestPrice = null;
+      for (const c of BUY_CITIES) {
+        const p = prices.m.get(priceKey(id, c, 1))?.sMin;
+        if (p > 0 && (bestPrice == null || p < bestPrice)) { bestPrice = p; bestCity = c; }
+      }
+      return { city: bestCity, price: bestPrice, live: bestCity ? prices.m.get(priceKey(id, bestCity, 1)) : null };
+    };
+  }, [prices]);
+
+  const rawBest = isMulti ? cheapOf(rawId) : null;
+  const lowBest = isMulti && lowerId ? cheapOf(lowerId) : null;
+  const cityBonus = o.bonus > 0 ? o.bonus / 100 : (!isMulti && matCity === R.city ? s.rrRefine : 0);
   const rrNo = returnRate(s, { cityBonus, focus: false });
   const rrFo = returnRate(s, { cityBonus, focus: true });
   const rr = o.focus ? rrFo : rrNo;
 
-  const rawLive = prices?.m.get(priceKey(rawId, matCity, 1));
-  const lowLive = lowerId ? prices?.m.get(priceKey(lowerId, matCity, 1)) : null;
+  const rawLive = isMulti ? rawBest?.live : prices?.m.get(priceKey(rawId, matCity, 1));
+  const lowLive = lowerId ? (isMulti ? lowBest?.live : prices?.m.get(priceKey(lowerId, matCity, 1))) : null;
   const sellLive = prices?.p.get(priceKey(prodId, sellCity, 1));
-  const rawPrice = override[rawId] ?? rawLive?.sMin;
-  const lowPrice = lowerId ? (override[lowerId] ?? lowLive?.sMin) : null;
+  const rawPrice = override[rawId] ?? (isMulti ? rawBest?.price : rawLive?.sMin);
+  const lowPrice = lowerId ? (override[lowerId] ?? (isMulti ? lowBest?.price : lowLive?.sMin)) : null;
   const sellPrice = override[prodId] ?? (s.sellMode === 'instant' ? sellLive?.bMax : sellLive?.sMin);
   const gross = rawPrice > 0 && (!lowerId || lowPrice > 0) ? rawPrice * qRaw + (lowerId ? lowPrice : 0) : null;
   const itemValue = db?.values?.[prodId] ?? db?.values?.[prodId.split('@')[0]] ?? 2 ** (t + e);
@@ -252,26 +287,29 @@ function RefinoCalc() {
   const margin = profit != null && cost > 0 ? profit / cost : null;
   const perFocus = gross != null && focusPerCraft > 0 ? (gross * (rrFo - rrNo)) / focusPerCraft : null;
   const n = Math.max(1, o.n || 1);
-  const mats = [{ id: rawId, qty: qRaw, price: rawPrice, live: rawLive }, ...(lowerId ? [{ id: lowerId, qty: 1, price: lowPrice, live: lowLive }] : [])];
+  const mats = [
+    { id: rawId, qty: qRaw, price: rawPrice, live: rawLive, cheapCity: rawBest?.city },
+    ...(lowerId ? [{ id: lowerId, qty: 1, price: lowPrice, live: lowLive, cheapCity: lowBest?.city }] : []),
+  ];
   const missing = mats.filter((m) => !(m.price > 0)).map((m) => m.id);
 
   return (
-    <div className="craft-calc">
+    <div className="craft-calc refino-calc">
       <div className="panel">
         <div className="calc-top">
           <ItemCell id={prodId} onClick={() => setModal(prodId)} />
           <div className="calc-controls grow">
             <Field label="Recurso">
-              <select value={o.res} onChange={(ev) => set({ res: ev.target.value, e: 0 })}>
+              <select value={pick.res} onChange={(ev) => setPick({ res: ev.target.value, t: pick.t, e: 0 })}>
                 {RESOURCES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
               </select>
             </Field>
             <Field label="Tier">
-              <Segmented value={String(t)} onChange={(v) => set({ t: +v })} options={[2,3,4,5,6,7,8].map((x) => [String(x), 'T'+x])} />
+              <Segmented value={String(t)} onChange={(v) => setPick({ ...pick, t: +v })} options={[2,3,4,5,6,7,8].map((x) => [String(x), 'T'+x])} />
             </Field>
             {canEnchant && (
               <Field label="Encantamento">
-                <Segmented value={String(e)} onChange={(v) => set({ e: +v })} options={[['0','.0'],['1','.1'],['2','.2'],['3','.3'],['4','.4']]} />
+                <Segmented value={String(e)} onChange={(v) => setPick({ ...pick, e: +v })} options={[['0','.0'],['1','.1'],['2','.2'],['3','.3'],['4','.4']]} />
               </Field>
             )}
           </div>
@@ -281,6 +319,7 @@ function RefinoCalc() {
             <span className="muted small">Comprar materiais em</span>
             <select value={o.matCity} onChange={(ev) => set({ matCity: ev.target.value })}>
               <option value="auto">Automático{autoMatCity ? ` — ${autoMatCity}` : ''}</option>
+              <option value="multi">Multi-Cidades (menor preço por material)</option>
               {BUY_CITIES.map((c) => <option key={c}>{c}</option>)}
             </select>
           </div>
@@ -298,8 +337,14 @@ function RefinoCalc() {
           <Field label="Como vender">
             <Segmented value={s.sellMode} onChange={(v) => setS({ sellMode: v })} options={[['order','Ordem'],['instant','Direto']]} />
           </Field>
+          <Field label="Bônus (%)">
+            <input type="number" min="0" max="300" step="0.1" className="n-input" value={o.bonus}
+              onChange={(ev) => set({ bonus: +ev.target.value || 0 })}
+              title="Bônus de retorno da cidade ou evento (ex.: 47.9 para bônus padrão da cidade especialista)" />
+          </Field>
           <label className="check"><input type="checkbox" checked={o.focus} onChange={(ev) => set({ focus: ev.target.checked })} /> Foco</label>
-          {matCity === R.city && <span className="tag-ok small">+bônus {R.city}</span>}
+          {!isMulti && matCity === R.city && o.bonus === 0 && <span className="tag-ok small">+bônus {R.city} (auto)</span>}
+          {isMulti && o.bonus === 0 && <span className="muted small">Multi: bônus não detectado — use o campo Bônus</span>}
         </div>
       </div>
 
@@ -310,22 +355,27 @@ function RefinoCalc() {
           <h3>Materiais por refinamento</h3>
           <div className="table-wrap">
             <table className="data compact">
-              <thead><tr><th>Material</th><th className="num">Qtd/refino</th><th className="num">Preço em {matCity}</th><th className="num">Subtotal/refino</th><th className="num">Comprar ({n}×)</th><th className="num">Custo ({n}×)</th></tr></thead>
+              <thead><tr><th>Material</th><th className="num">Qtd/refino</th><th className="num">Preço{isMulti ? ' (melhor cidade)' : ` em ${matCity}`}</th><th className="num">Subtotal/refino</th><th className="num">Comprar ({n}×)</th><th className="num">Custo ({n}×)</th></tr></thead>
               <tbody>
                 {mats.map((x) => {
-                  const buyQty = Math.ceil(x.qty * n * (1 - rr));
+                  const buyQty = x.qty * n;
                   const buyCost = x.price > 0 ? buyQty * x.price : null;
                   return (
                     <tr key={x.id}>
                       <td><ItemCell id={x.id} onClick={() => setModal(x.id)} /></td>
                       <td className="num">{x.qty}</td>
                       <td className="num">
-                        <input className="price-in" type="number" min="0" value={override[x.id] ?? x.live?.sMin ?? ''} placeholder="sem preço"
-                          onChange={(ev) => setOverride((v) => ({ ...v, [x.id]: ev.target.value === '' ? undefined : +ev.target.value }))} aria-label={'Preço de ' + x.id} />
-                        {x.live?.sMin > 0 && override[x.id] == null && <Age h={x.live.sMinH} />}
+                        <span className="stack" style={{ alignItems: 'flex-end' }}>
+                          {isMulti && x.cheapCity && <CityTag city={x.cheapCity} small />}
+                          <span>
+                            <input className="price-in" type="number" min="0" value={override[x.id] ?? x.live?.sMin ?? ''} placeholder="sem preço"
+                              onChange={(ev) => setOverride((v) => ({ ...v, [x.id]: ev.target.value === '' ? undefined : +ev.target.value }))} aria-label={'Preço de ' + x.id} />
+                            {x.live?.sMin > 0 && override[x.id] == null && <Age h={x.live.sMinH} />}
+                          </span>
+                        </span>
                       </td>
                       <td className="num"><Money v={x.price > 0 ? x.price * x.qty : null} /></td>
-                      <td className="num">≈ {buyQty.toLocaleString('pt-BR')}</td>
+                      <td className="num">{buyQty.toLocaleString('pt-BR')}</td>
                       <td className="num"><Money v={buyCost} /></td>
                     </tr>
                   );
@@ -341,7 +391,7 @@ function RefinoCalc() {
               </tfoot>
             </table>
           </div>
-          <p className="muted small">"Comprar (N×)" desconta o retorno médio de {(rr * 100).toFixed(1)}% — é a quantidade real a comprar.</p>
+          <p className="muted small">"Comprar (N×)" é a quantidade bruta; o retorno de {(rr * 100).toFixed(1)}% já está descontado no Custo efetivo à direita.</p>
         </div>
 
         <div className="panel result-card">

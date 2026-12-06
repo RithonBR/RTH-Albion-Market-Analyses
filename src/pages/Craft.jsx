@@ -48,9 +48,9 @@ export default function Craft() {
         <h1>Craft</h1>
         <p>Receitas de todos os itens do jogo, com retorno de recursos, foco e taxa da estação.</p>
       </header>
-      <Segmented value={tab} onChange={setTab} options={[['calc', 'Calculadora'], ['rank', 'Ranking por categoria']]} />
-      {tab === 'calc' && <Calculator pick={pick} setPick={setPick} />}
+      <Segmented value={tab} onChange={setTab} options={[['rank', 'Ranking por categoria'], ['calc', 'Calculadora']]} />
       {tab === 'rank' && <Ranking onOpen={(id, e) => { setPick({ id, e }); setTab('calc'); }} />}
+      {tab === 'calc' && <Calculator pick={pick} setPick={setPick} />}
     </section>
   );
 }
@@ -110,13 +110,26 @@ function Calculator({ pick, setPick }) {
     return best;
   }, [prices, prod, s]);
 
-  const matCity = o.matCity === 'auto' ? (autoMatCity || BUY_CITIES[0]) : o.matCity;
+  const isMulti = o.matCity === 'multi';
+  const matCity = isMulti ? null : (o.matCity === 'auto' ? (autoMatCity || BUY_CITIES[0]) : o.matCity);
   const sellCity = o.sellCity === 'auto' ? (autoSellCity || ALL_CITIES[0]) : o.sellCity;
+
+  const cheapOf = useMemo(() => {
+    if (!prices) return () => ({ city: null, price: null, live: null });
+    return (id) => {
+      let bestCity = null, bestPrice = null;
+      for (const c of BUY_CITIES) {
+        const p = prices.m.get(priceKey(id, c, 1))?.sMin;
+        if (p > 0 && (bestPrice == null || p < bestPrice)) { bestPrice = p; bestCity = c; }
+      }
+      return { city: bestCity, price: bestPrice, live: bestCity ? prices.m.get(priceKey(id, bestCity, 1)) : null };
+    };
+  }, [prices]);
 
   if (!db) return <p className="empty-state">Carregando receitas…</p>;
   if (!recipe) return <Notice>Esse item não tem receita de craft. Escolha outro.</Notice>;
 
-  const priceOf = (id) => override[id] ?? prices?.m.get(priceKey(id, matCity, 1))?.sMin;
+  const priceOf = (id) => override[id] ?? (isMulti ? cheapOf(id).price : prices?.m.get(priceKey(id, matCity, 1))?.sMin);
   const sp = prices?.p.get(priceKey(prod, sellCity, 1));
   const sellPrice = override[prod] ?? (s.sellMode === 'instant' ? sp?.bMax : sp?.sMin);
   const m = craftMath({ recipe, ench, priceOf, sellPrice, s, cityBonus: o.bonus / 100, focus: o.focus, sellMode: s.sellMode });
@@ -137,6 +150,7 @@ function Calculator({ pick, setPick }) {
             <span className="muted small">Comprar materiais em</span>
             <select value={o.matCity} onChange={(e) => set({ matCity: e.target.value })}>
               <option value="auto">Automático{autoMatCity ? ` — ${autoMatCity}` : ''}</option>
+              <option value="multi">Multi-Cidades (menor preço por material)</option>
               {BUY_CITIES.map((c) => <option key={c}>{c}</option>)}
             </select>
           </div>
@@ -179,23 +193,29 @@ function Calculator({ pick, setPick }) {
           <h3>Materiais por craft</h3>
           <div className="table-wrap">
             <table className="data compact">
-              <thead><tr><th>Material</th><th className="num">Qtd/craft</th><th className="num">Preço em {matCity}</th><th className="num">Subtotal/craft</th><th className="num">Comprar ({n}×)</th><th className="num">Custo ({n}×)</th></tr></thead>
+              <thead><tr><th>Material</th><th className="num">Qtd/craft</th><th className="num">Preço{isMulti ? ' (melhor cidade)' : ` em ${matCity}`}</th><th className="num">Subtotal/craft</th><th className="num">Comprar ({n}×)</th><th className="num">Custo ({n}×)</th></tr></thead>
               <tbody>
                 {m.mats.map((x) => {
-                  const live = prices?.m.get(priceKey(x.id, matCity, 1));
-                  const buyQty = Math.ceil(x.n * n * (x.noReturn ? 1 : 1 - m.rr));
+                  const best = isMulti ? cheapOf(x.id) : null;
+                  const live = isMulti ? best.live : prices?.m.get(priceKey(x.id, matCity, 1));
+                  const buyQty = x.n * n;
                   const buyCost = x.price > 0 ? buyQty * x.price : null;
                   return (
                     <tr key={x.id}>
                       <td><ItemCell id={x.id} onClick={() => setModal(x.id)} sub={x.noReturn ? <span className="tag-warn">sem retorno</span> : null} /></td>
                       <td className="num">{x.n}</td>
                       <td className="num">
-                        <input className="price-in" type="number" min="0" value={override[x.id] ?? live?.sMin ?? ''} placeholder="sem preço"
-                          onChange={(e) => setOverride((v) => ({ ...v, [x.id]: e.target.value === '' ? undefined : +e.target.value }))} aria-label={'Preço de ' + x.id} />
-                        {live?.sMin > 0 && override[x.id] == null && <Age h={live.sMinH} />}
+                        <span className="stack" style={{ alignItems: 'flex-end' }}>
+                          {isMulti && best.city && <CityTag city={best.city} small />}
+                          <span>
+                            <input className="price-in" type="number" min="0" value={override[x.id] ?? live?.sMin ?? ''} placeholder="sem preço"
+                              onChange={(e) => setOverride((v) => ({ ...v, [x.id]: e.target.value === '' ? undefined : +e.target.value }))} aria-label={'Preço de ' + x.id} />
+                            {live?.sMin > 0 && override[x.id] == null && <Age h={live.sMinH} />}
+                          </span>
+                        </span>
                       </td>
                       <td className="num"><Money v={x.price > 0 ? x.price * x.n : null} /></td>
-                      <td className="num">≈ {buyQty.toLocaleString('pt-BR')}</td>
+                      <td className="num">{buyQty.toLocaleString('pt-BR')}</td>
                       <td className="num"><Money v={buyCost} /></td>
                     </tr>
                   );
@@ -211,7 +231,7 @@ function Calculator({ pick, setPick }) {
               </tfoot>
             </table>
           </div>
-          <p className="muted small">Você pode editar qualquer preço. "Comprar (N×)" desconta o retorno médio de {(m.rr * 100).toFixed(1)}% — é a quantidade real a comprar.</p>
+          <p className="muted small">Você pode editar qualquer preço. "Comprar (N×)" é a quantidade bruta; o retorno de {(m.rr * 100).toFixed(1)}% já está descontado no Custo efetivo à direita.</p>
         </div>
 
         {/* Resultado */}
