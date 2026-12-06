@@ -34,7 +34,7 @@ function refineInfo(id, db) {
   return { R, t, e, rawId, lowerId, qRaw, focusPerUnit: rec?.f ?? 0, itemValue: db?.values?.[id] ?? db?.values?.[id.split('@')[0]] ?? 2 ** (t + e) };
 }
 
-const CHAIN_DEF = { matCity: 'auto', sellCity: 'auto', focus: false, n: 1, bonus: 0, mode: 'buy' };
+const CHAIN_DEF = { matCity: 'auto', sellCity: 'auto', focus: false, n: 1, bonus: 0 };
 
 export default function RefinoVenda() {
   const [pick, setPick] = usePersisted('chain-pick', { id: null, e: 0 });
@@ -153,37 +153,43 @@ function Calculator({ pick, setPick }) {
   const matRows = recipe ? mats.map((m) => {
     const buyPrice = priceOf(m.id);
     const buyCheapCity = cheapCityOf(m.id);
-    let refineCost = null, rawRows = null;
+    let refineCost = null, rawRows = null, refineFee = 0;
     if (m.info) {
       const { R, rawId, lowerId, qRaw, itemValue } = m.info;
       const rawP = priceOf(rawId), lowP = lowerId ? priceOf(lowerId) : null;
       const cityBonus = f.bonus > 0 ? f.bonus / 100 : (!isMulti && matCity === R.city ? s.rrRefine : 0);
       const rr = returnRate(s, { cityBonus, focus: f.focus });
-      const fee = stationCost(itemValue, s);
+      refineFee = stationCost(itemValue, s);
       if (rawP > 0 && (!lowerId || lowP > 0)) {
         const gross = rawP * qRaw + (lowerId ? lowP : 0);
-        refineCost = gross * (1 - rr) + fee;
+        refineCost = gross * (1 - rr) + refineFee;
       }
       rawRows = [
         { id: rawId, qty: qRaw, price: rawP, live: liveOf(rawId), cheapCity: cheapCityOf(rawId) },
         ...(lowerId ? [{ id: lowerId, qty: 1, price: lowP, live: liveOf(lowerId), cheapCity: cheapCityOf(lowerId) }] : []),
       ];
     }
-    const mode = f.mode === 'refine' && m.info && refineCost != null ? 'refine' : 'buy';
+    const mode = m.info && refineCost != null ? 'refine' : 'buy';
     const effectiveCostPer = mode === 'refine' ? refineCost : (buyPrice ?? null);
-    const diff = refineCost != null && buyPrice != null ? refineCost - buyPrice : null;
-    return { ...m, buyPrice, buyCheapCity, refineCost, rawRows, mode, effectiveCostPer, diff };
+    return { ...m, buyPrice, buyCheapCity, refineCost, rawRows, mode, effectiveCostPer, refineFee };
   }) : [];
 
   const n = Math.max(1, f.n || 1);
   const sellLive = recipe ? prices?.p.get(priceKey(prod, sellCity, 1)) : null;
   const sellPrice = recipe ? (override[prod] ?? (s.sellMode === 'instant' ? sellLive?.bMax : sellLive?.sMin)) : null;
   const craftFee = step ? stationCost(itemValueOf(step.r.map(([rid, qty]) => [marketId(rid), qty])), s) : 0;
-  const totalCostPer = matRows.length > 0 && matRows.every((m) => m.effectiveCostPer != null)
+  const totalRefineFee = matRows.reduce((acc, m) => acc + m.refineFee * m.qty, 0);
+  // cenário 1: refinar do zero (usa refineCost quando disponível)
+  const totalCostRefine = matRows.length > 0 && matRows.every((m) => m.effectiveCostPer != null)
     ? matRows.reduce((acc, m) => acc + m.effectiveCostPer * m.qty, 0) + craftFee : null;
+  // cenário 2: comprar refinado (usa buyPrice para todos)
+  const totalCostBuy = matRows.length > 0 && matRows.every((m) => m.buyPrice != null)
+    ? matRows.reduce((acc, m) => acc + m.buyPrice * m.qty, 0) + craftFee : null;
   const net = sellPrice > 0 ? (s.sellMode === 'instant' ? netInstant(sellPrice, s) : netOrder(sellPrice, s)) * (step?.a ?? 1) : null;
-  const profit = totalCostPer != null && net != null ? net - totalCostPer : null;
-  const margin = profit != null && totalCostPer > 0 ? profit / totalCostPer : null;
+  const profitRefine = totalCostRefine != null && net != null ? net - totalCostRefine : null;
+  const marginRefine = profitRefine != null && totalCostRefine > 0 ? profitRefine / totalCostRefine : null;
+  const profitBuy = totalCostBuy != null && net != null ? net - totalCostBuy : null;
+  const marginBuy = profitBuy != null && totalCostBuy > 0 ? profitBuy / totalCostBuy : null;
 
   return (
     <div className="craft-calc">
@@ -224,9 +230,6 @@ function Calculator({ pick, setPick }) {
               <Field label="Como vender">
                 <Segmented value={s.sellMode} onChange={(v) => setS({ sellMode: v })} options={[['order','Ordem'],['instant','Direto']]} />
               </Field>
-              <Field label="Materiais">
-                <Segmented value={f.mode} onChange={(v) => set({ mode: v })} options={[['buy','Comprar refinado'],['refine','Refinar do zero']]} />
-              </Field>
               <Field label="Bônus (%)">
                 <input type="number" min="0" max="300" step="0.1" className="n-input" value={f.bonus}
                   onChange={(ev) => set({ bonus: +ev.target.value || 0 })}
@@ -245,9 +248,8 @@ function Calculator({ pick, setPick }) {
 
       {recipe && (
         <>
-          <div className="calc-grid">
-            {/* tabela de materiais */}
-            <div className="panel">
+          {/* tabela de materiais — largura total */}
+          <div className="panel">
               <h3>Materiais</h3>
               <div className="table-wrap">
                 <table className="data compact">
@@ -257,7 +259,6 @@ function Calculator({ pick, setPick }) {
                       <th className="num">Qtd</th>
                       <th className="num">Comprar refinado</th>
                       <th className="num">Refinar do zero</th>
-                      <th className="num">Diferença</th>
                       <th className="num">Comprar ({n}×)</th>
                       <th className="num">Custo ({n}×)</th>
                     </tr>
@@ -283,11 +284,6 @@ function Calculator({ pick, setPick }) {
                           <td className="num">
                             {m.info ? <Money v={m.refineCost} /> : <span className="muted">—</span>}
                           </td>
-                          <td className="num">
-                            {m.diff != null
-                              ? <span className={m.diff < 0 ? 'pos' : 'neg'}><Money v={m.diff} sign /></span>
-                              : <span className="muted">—</span>}
-                          </td>
                           <td className="num">{(m.qty * n).toLocaleString('pt-BR')}</td>
                           <td className="num"><Money v={m.effectiveCostPer != null ? m.effectiveCostPer * m.qty * n : null} /></td>
                         </tr>
@@ -307,7 +303,6 @@ function Calculator({ pick, setPick }) {
                                 </span>
                               </span>
                             </td>
-                            <td />
                             <td className="num muted">{(m.qty * x.qty * n).toLocaleString('pt-BR')}</td>
                             <td className="num"><Money v={x.price > 0 ? m.qty * x.qty * n * x.price : null} /></td>
                           </tr>
@@ -317,37 +312,70 @@ function Calculator({ pick, setPick }) {
                   </tbody>
                 </table>
               </div>
-              <p className="muted small">Diferença = Refinar − Comprar: verde significa que refinar é mais barato. Sub-linhas aparecem no modo "Refinar do zero".</p>
+              <p className="muted small">Materiais refinados: sub-linhas mostram os insumos brutos necessários para refinar do zero.</p>
             </div>
 
-            {/* resultado */}
-            <div className="panel result-card">
-              <div className="big-result">
-                <span>Lucro por craft</span>
-                <strong className={profit > 0 ? 'pos' : profit < 0 ? 'neg' : ''}><Money v={profit} sign /></strong>
-                <div className="result-sub">
-                  <span className="muted">Margem <Pct v={margin} /></span>
-                  <span className="muted">{n} crafts = <Money v={profit != null ? profit * n : null} sign /></span>
+          {/* dois cards lado a lado */}
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+              {/* card: Refinar do zero */}
+              <div className="panel result-card" style={{ flex: 1 }}>
+                <h4 style={{ margin: '0 0 8px', fontSize: '0.85rem', color: 'var(--muted)' }}>Refinar do zero</h4>
+                <div className="big-result">
+                  <span>Lucro por craft</span>
+                  <strong className={profitRefine > 0 ? 'pos' : profitRefine < 0 ? 'neg' : ''}><Money v={profitRefine} sign /></strong>
+                  <div className="result-sub">
+                    <span className="muted">Margem <Pct v={marginRefine} /></span>
+                    <span className="muted">{n} crafts = <Money v={profitRefine != null ? profitRefine * n : null} sign /></span>
+                  </div>
                 </div>
+                <dl className="kv">
+                  <dt>Custo dos materiais</dt><dd><Money v={totalCostRefine != null ? totalCostRefine - craftFee - totalRefineFee : null} /></dd>
+                  <dt>Taxa de refino</dt><dd><Money v={totalRefineFee > 0 ? totalRefineFee : null} /></dd>
+                  <dt>Taxa de craft</dt><dd><Money v={craftFee} /></dd>
+                  <dt>Custo efetivo</dt><dd><Money v={totalCostRefine} /></dd>
+                  <dt>Preço de venda em {sellCity}</dt>
+                  <dd>
+                    <input className="price-in" type="number" min="0"
+                      value={override[prod] ?? sellPrice ?? ''} placeholder="sem preço"
+                      onChange={(ev) => setOverride((v) => ({ ...v, [prod]: ev.target.value === '' ? undefined : +ev.target.value }))}
+                      aria-label="Preço de venda" />
+                    {sellLive && (s.sellMode === 'instant' ? sellLive.bMax : sellLive.sMin) > 0 && override[prod] == null &&
+                      <Age h={s.sellMode === 'instant' ? sellLive.bMaxH : sellLive.sMinH} />}
+                  </dd>
+                  <dt>Receita líquida{step?.a > 1 ? ` (${step.a} un.)` : ''}</dt><dd><Money v={net} /></dd>
+                </dl>
+                <p className="muted small">Imposto {(taxOf(s) * 100).toLocaleString('pt-BR')}% {s.premium ? '(premium)' : '(sem premium)'}{s.sellMode === 'order' ? ` + setup ${(s.setup * 100).toLocaleString('pt-BR')}%` : ''}.</p>
               </div>
-              <dl className="kv">
-                <dt>Custo dos materiais</dt><dd><Money v={totalCostPer != null ? totalCostPer - craftFee : null} /></dd>
-                <dt>Taxa de craft</dt><dd><Money v={craftFee} /></dd>
-                <dt>Custo efetivo</dt><dd><Money v={totalCostPer} /></dd>
-                <dt>Preço de venda em {sellCity}</dt>
-                <dd>
-                  <input className="price-in" type="number" min="0"
-                    value={override[prod] ?? sellPrice ?? ''} placeholder="sem preço"
-                    onChange={(ev) => setOverride((v) => ({ ...v, [prod]: ev.target.value === '' ? undefined : +ev.target.value }))}
-                    aria-label="Preço de venda" />
-                  {sellLive && (s.sellMode === 'instant' ? sellLive.bMax : sellLive.sMin) > 0 && override[prod] == null &&
-                    <Age h={s.sellMode === 'instant' ? sellLive.bMaxH : sellLive.sMinH} />}
-                </dd>
-                <dt>Receita líquida{step?.a > 1 ? ` (${step.a} un.)` : ''}</dt><dd><Money v={net} /></dd>
-              </dl>
-              <p className="muted small">Imposto {(taxOf(s) * 100).toLocaleString('pt-BR')}% {s.premium ? '(premium)' : '(sem premium)'}{s.sellMode === 'order' ? ` + setup ${(s.setup * 100).toLocaleString('pt-BR')}%` : ''}.</p>
+
+              {/* card: Comprar refinado */}
+              <div className="panel result-card" style={{ flex: 1 }}>
+                <h4 style={{ margin: '0 0 8px', fontSize: '0.85rem', color: 'var(--muted)' }}>Comprar refinado</h4>
+                <div className="big-result">
+                  <span>Lucro por craft</span>
+                  <strong className={profitBuy > 0 ? 'pos' : profitBuy < 0 ? 'neg' : ''}><Money v={profitBuy} sign /></strong>
+                  <div className="result-sub">
+                    <span className="muted">Margem <Pct v={marginBuy} /></span>
+                    <span className="muted">{n} crafts = <Money v={profitBuy != null ? profitBuy * n : null} sign /></span>
+                  </div>
+                </div>
+                <dl className="kv">
+                  <dt>Custo dos materiais</dt><dd><Money v={totalCostBuy != null ? totalCostBuy - craftFee : null} /></dd>
+                  <dt>Taxa de craft</dt><dd><Money v={craftFee} /></dd>
+                  <dt>Custo efetivo</dt><dd><Money v={totalCostBuy} /></dd>
+                  <dt>Preço de venda em {sellCity}</dt>
+                  <dd>
+                    <input className="price-in" type="number" min="0"
+                      value={override[prod] ?? sellPrice ?? ''} placeholder="sem preço"
+                      onChange={(ev) => setOverride((v) => ({ ...v, [prod]: ev.target.value === '' ? undefined : +ev.target.value }))}
+                      aria-label="Preço de venda" />
+                    {sellLive && (s.sellMode === 'instant' ? sellLive.bMax : sellLive.sMin) > 0 && override[prod] == null &&
+                      <Age h={s.sellMode === 'instant' ? sellLive.bMaxH : sellLive.sMinH} />}
+                  </dd>
+                  <dt>Receita líquida{step?.a > 1 ? ` (${step.a} un.)` : ''}</dt><dd><Money v={net} /></dd>
+                </dl>
+                <p className="muted small">Imposto {(taxOf(s) * 100).toLocaleString('pt-BR')}% {s.premium ? '(premium)' : '(sem premium)'}{s.sellMode === 'order' ? ` + setup ${(s.setup * 100).toLocaleString('pt-BR')}%` : ''}.</p>
+              </div>
             </div>
-          </div>
 
           {/* onde vender */}
           <div className="panel">
