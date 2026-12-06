@@ -3,9 +3,11 @@ import { dateShort, dateTime } from '../lib/format';
 
 function useWidth() {
   const ref = useRef(null);
-  const [w, setW] = useState(600);
+  const [w, setW] = useState(0);
   useEffect(() => {
     if (!ref.current) return;
+    // leitura imediata para evitar render com largura errada
+    setW(Math.max(260, Math.floor(ref.current.getBoundingClientRect().width)));
     const ro = new ResizeObserver(([e]) => setW(Math.max(260, Math.floor(e.contentRect.width))));
     ro.observe(ref.current);
     return () => ro.disconnect();
@@ -56,6 +58,7 @@ export function LineChart({ series, height = 300, bars, barColor = 'rgba(201,206
     return { x, y, ticks, xt, days, plotH, t0, t1, bmax };
   }, [all, W, H, bars]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (!W) return <div className="chart-empty" style={{ height }} />;
   if (!geo) return <div className="chart-empty" style={{ height }}>Sem dados para o gráfico.</div>;
   const { x, y, ticks, xt, days, plotH, bmax } = geo;
   const barTop = pad.t + plotH + 8;

@@ -37,6 +37,8 @@ export default function ItemPanel({ id: idProp, q: q0 = 1 }) {
     const h = hist?.find((x) => x.city === c);
     return { city: c, p, avg: h ? weightedAvg(h.points, 7) : null, vol: h ? h.points.reduce((a, b) => a + b.count, 0) : 0 };
   });
+  const chartH = days === '30' ? 420 : days === '7' ? 340 : 280;
+
   const series = (hist || []).filter((h) => h.points.length && CITY[h.city] && !hidden.includes(h.city))
     .map((h) => ({ name: h.city, color: CITY[h.city].color === '#121212' ? '#e0b040' : CITY[h.city].color, points: h.points.map((p) => ({ t: p.t, v: p.price })) }));
 
@@ -84,8 +86,8 @@ export default function ItemPanel({ id: idProp, q: q0 = 1 }) {
         <h3>Preço médio negociado</h3>
         <Segmented options={PERIODS} value={days} onChange={setDays} />
       </div>
-      {!hist && !err && <div className="chart-empty" style={{ height: 300 }}>Carregando histórico…</div>}
-      {hist && <LineChart series={series} height={300} hourly={days === '1'} />}
+      {!hist && !err && <div className="chart-empty" style={{ height: chartH }}>Carregando histórico…</div>}
+      {hist && <LineChart series={series} height={chartH} hourly={days === '1'} />}
       {hist && hist.length > 0 && (
         <div className="chips toggles">
           {hist.filter((h) => h.points.length && CITY[h.city]).map((h) => (
