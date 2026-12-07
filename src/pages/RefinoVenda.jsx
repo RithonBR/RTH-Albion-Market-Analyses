@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getPrices, priceKey } from '../lib/api';
+import { getPrices, priceKey, useAutoRefresh } from '../lib/api';
 import { ALL_CITIES, BUY_CITIES, RESOURCES } from '../lib/constants';
 import { netInstant, netOrder, resId, returnRate, stationCost, taxOf } from '../lib/calc';
 import { itemValueOf, useItems } from '../lib/items';
@@ -101,6 +101,14 @@ function Calculator({ pick, setPick }) {
       .catch((ex) => !off && setErr(ex.message));
     return () => { off = true; };
   }, [fetchIds.join(','), s.server, prod]); // eslint-disable-line react-hooks/exhaustive-deps
+  useAutoRefresh(() => {
+    if (!step) return;
+    setErr(null); setPrices(null);
+    const matIds = fetchIds.filter((id) => id !== prod);
+    Promise.all([getPrices(s.server, matIds, BUY_CITIES, [1]), getPrices(s.server, [prod], ALL_CITIES, [1])])
+      .then(([m, p]) => setPrices({ m, p }))
+      .catch((ex) => setErr(ex.message));
+  }, !!prices);
 
   // cidades automáticas
   const autoMatCity = useMemo(() => {

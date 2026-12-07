@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getHistory, getPrices, priceKey } from '../lib/api';
+import { getHistory, getPrices, priceKey, useAutoRefresh } from '../lib/api';
 import { ALL_CITIES, BUY_CITIES, GROUPS, SUB_LABELS } from '../lib/constants';
 import { netInstant, netOrder, returnRate, stationCost, taxOf } from '../lib/calc';
 import { idsOfGroup, itemValueOf, subsOfGroup, useItems } from '../lib/items';
@@ -85,6 +85,14 @@ function Calculator({ pick, setPick }) {
       .catch((e) => !off && setErr(e.message));
     return () => { off = true; };
   }, [pick.id, ench, s.server, recipe]); // eslint-disable-line react-hooks/exhaustive-deps
+  useAutoRefresh(() => {
+    if (!recipe) return;
+    setErr(null); setPrices(null);
+    const mats = recipe.e[ench].r.map(([rid]) => marketId(rid));
+    Promise.all([getPrices(s.server, mats, BUY_CITIES, [1]), getPrices(s.server, [prod], ALL_CITIES, [1])])
+      .then(([m, p]) => setPrices({ m, p }))
+      .catch((e) => setErr(e.message));
+  }, !!prices);
 
   // cidade de compra ótima: mínimo custo total de materiais entre todas as cidades
   const autoMatCity = useMemo(() => {

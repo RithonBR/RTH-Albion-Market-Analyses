@@ -226,6 +226,13 @@ function RefinoCalc({ pick, setPick }) {
       .catch((ex) => !off && setErr(ex.message));
     return () => { off = true; };
   }, [rawId, lowerId, prodId, s.server]); // eslint-disable-line react-hooks/exhaustive-deps
+  useAutoRefresh(() => {
+    setErr(null); setPrices(null);
+    const matIds = [rawId, lowerId].filter(Boolean);
+    Promise.all([getPrices(s.server, matIds, BUY_CITIES, [1]), getPrices(s.server, [prodId], ALL_CITIES, [1])])
+      .then(([m, p]) => setPrices({ m, p }))
+      .catch((ex) => setErr(ex.message));
+  }, !!prices);
 
   const autoMatCity = useMemo(() => {
     if (!prices) return null;
