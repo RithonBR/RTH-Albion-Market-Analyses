@@ -201,6 +201,7 @@ function RefinoCalc({ pick, setPick }) {
   const set = (p) => setO((x) => ({ ...RCALC_DEF, ...x, ...p }));
   const [prices, setPrices] = useState(null);
   const [override, setOverride] = useState({});
+  const [collected, setCollected] = useState({});
   const [err, setErr] = useState(null);
   const [modal, setModal] = useState(null);
 
@@ -218,7 +219,7 @@ function RefinoCalc({ pick, setPick }) {
 
   useEffect(() => {
     let off = false;
-    setErr(null); setPrices(null); setOverride({});
+    setErr(null); setPrices(null); setOverride({}); setCollected({});
     const matIds = [rawId, lowerId].filter(Boolean);
     Promise.all([getPrices(s.server, matIds, BUY_CITIES, [1]), getPrices(s.server, [prodId], ALL_CITIES, [1])])
       .then(([m, p]) => !off && setPrices({ m, p }))
@@ -278,7 +279,11 @@ function RefinoCalc({ pick, setPick }) {
   const rawPrice = override[rawId] ?? (isMulti ? rawBest?.price : rawLive?.sMin);
   const lowPrice = lowerId ? (override[lowerId] ?? (isMulti ? lowBest?.price : lowLive?.sMin)) : null;
   const sellPrice = override[prodId] ?? (s.sellMode === 'instant' ? sellLive?.bMax : sellLive?.sMin);
-  const gross = rawPrice > 0 && (!lowerId || lowPrice > 0) ? rawPrice * qRaw + (lowerId ? lowPrice : 0) : null;
+  const toggleCollected = (id) => setCollected((c) => { if (c[id]) { const { [id]: _, ...rest } = c; return rest; } return { ...c, [id]: true }; });
+  const rawCalcP = collected[rawId] ? 0 : rawPrice;
+  const lowCalcP = lowerId ? (collected[lowerId] ? 0 : lowPrice) : null;
+  const gross = (rawPrice > 0 || collected[rawId]) && (!lowerId || lowPrice > 0 || collected[lowerId])
+    ? rawCalcP * qRaw + (lowerId ? lowCalcP : 0) : null;
   const itemValue = db?.values?.[prodId] ?? db?.values?.[prodId.split('@')[0]] ?? 2 ** (t + e);
   const fee = stationCost(itemValue, s);
   const cost = gross != null ? gross * (1 - rr) + fee : null;
@@ -291,7 +296,7 @@ function RefinoCalc({ pick, setPick }) {
     { id: rawId, qty: qRaw, price: rawPrice, live: rawLive, cheapCity: rawBest?.city },
     ...(lowerId ? [{ id: lowerId, qty: 1, price: lowPrice, live: lowLive, cheapCity: lowBest?.city }] : []),
   ];
-  const missing = mats.filter((m) => !(m.price > 0)).map((m) => m.id);
+  const missing = mats.filter((m) => !(m.price > 0) && !collected[m.id]).map((m) => m.id);
 
   return (
     <div className="craft-calc refino-calc">
@@ -355,13 +360,14 @@ function RefinoCalc({ pick, setPick }) {
           <h3>Materiais por refinamento</h3>
           <div className="table-wrap">
             <table className="data compact">
-              <thead><tr><th>Material</th><th className="num">Qtd/refino</th><th className="num">Preço{isMulti ? ' (melhor cidade)' : ` em ${matCity}`}</th><th className="num">Subtotal/refino</th><th className="num">Comprar ({n}×)</th><th className="num">Custo ({n}×)</th></tr></thead>
+              <thead><tr><th>Material</th><th className="num">Qtd/refino</th><th className="num">Preço{isMulti ? ' (melhor cidade)' : ` em ${matCity}`}</th><th className="num">Subtotal/refino</th><th className="num">Comprar ({n}×)</th><th className="num">Custo ({n}×)</th><th className="col-collect" title="Marcar como já coletado">Coletou</th></tr></thead>
               <tbody>
                 {mats.map((x) => {
+                  const isCol = !!collected[x.id];
                   const buyQty = x.qty * n;
-                  const buyCost = x.price > 0 ? buyQty * x.price : null;
+                  const buyCost = isCol ? 0 : (x.price > 0 ? buyQty * x.price : null);
                   return (
-                    <tr key={x.id}>
+                    <tr key={x.id} className={isCol ? 'row-collected' : ''}>
                       <td><ItemCell id={x.id} onClick={() => setModal(x.id)} /></td>
                       <td className="num">{x.qty}</td>
                       <td className="num">
@@ -374,9 +380,10 @@ function RefinoCalc({ pick, setPick }) {
                           </span>
                         </span>
                       </td>
-                      <td className="num"><Money v={x.price > 0 ? x.price * x.qty : null} /></td>
+                      <td className="num"><Money v={isCol ? 0 : (x.price > 0 ? x.price * x.qty : null)} /></td>
                       <td className="num">{buyQty.toLocaleString('pt-BR')}</td>
                       <td className="num"><Money v={buyCost} /></td>
+                      <td className="col-collect"><input type="checkbox" checked={isCol} onChange={() => toggleCollected(x.id)} /></td>
                     </tr>
                   );
                 })}
@@ -387,6 +394,7 @@ function RefinoCalc({ pick, setPick }) {
                   <td className="num"><strong><Money v={gross} /></strong></td>
                   <td />
                   <td className="num"><strong><Money v={cost != null ? cost * n : null} /></strong></td>
+                  <td />
                 </tr>
               </tfoot>
             </table>

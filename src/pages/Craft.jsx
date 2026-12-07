@@ -15,7 +15,7 @@ export const marketId = (x) => { const m = /_LEVEL(\d)$/.exec(x); return m ? `${
 export const productId = (base, e) => marketId(e > 0 ? `${base}@${e}` : base);
 
 /** contas de um craft (por 1 craft) */
-export function craftMath({ recipe, ench, priceOf, sellPrice, s, cityBonus, focus, sellMode }) {
+export function craftMath({ recipe, ench, priceOf, sellPrice, s, cityBonus, focus, sellMode, collected = {} }) {
   const step = recipe.e[ench];
   const refine = REFINE_CATS.includes(recipe.c);
   const bonus = typeof cityBonus === 'number' ? cityBonus : (cityBonus ? (refine ? s.rrRefine : s.rrCraft) : 0);
@@ -25,9 +25,11 @@ export function craftMath({ recipe, ench, priceOf, sellPrice, s, cityBonus, focu
   const mats = step.r.map(([rid, n, nr]) => {
     const id = marketId(rid);
     const p = priceOf(id);
-    if (!(p > 0)) missing.push(id);
-    if (nr) noRet += (p || 0) * n; else ret += (p || 0) * n;
-    return { id, n, noReturn: !!nr, price: p };
+    const isCollected = !!collected[id];
+    if (!(p > 0) && !isCollected) missing.push(id);
+    const ep = isCollected ? 0 : (p || 0);
+    if (nr) noRet += ep * n; else ret += ep * n;
+    return { id, n, noReturn: !!nr, price: p, isCollected };
   });
   const fee = stationCost(itemValueOf(step.r.map(([rid, n]) => [marketId(rid), n])), s);
   const net = sellPrice > 0 ? (sellMode === 'instant' ? netInstant(sellPrice, s) : netOrder(sellPrice, s)) * recipe.a : null;
@@ -66,6 +68,7 @@ function Calculator({ pick, setPick }) {
   const set = (p) => setO((x) => ({ ...CALC_DEF, ...x, ...p }));
   const [prices, setPrices] = useState(null);
   const [override, setOverride] = useState({});
+  const [collected, setCollected] = useState({});
   const [err, setErr] = useState(null);
   const [modal, setModal] = useState(null);
   const recipe = db?.recipes[pick.id];
@@ -75,7 +78,7 @@ function Calculator({ pick, setPick }) {
   useEffect(() => {
     if (!recipe) return;
     let off = false;
-    setErr(null); setPrices(null); setOverride({});
+    setErr(null); setPrices(null); setOverride({}); setCollected({});
     const mats = recipe.e[ench].r.map(([rid]) => marketId(rid));
     Promise.all([getPrices(s.server, mats, BUY_CITIES, [1]), getPrices(s.server, [prod], ALL_CITIES, [1])])
       .then(([m, p]) => !off && setPrices({ m, p }))
@@ -132,7 +135,8 @@ function Calculator({ pick, setPick }) {
   const priceOf = (id) => override[id] ?? (isMulti ? cheapOf(id).price : prices?.m.get(priceKey(id, matCity, 1))?.sMin);
   const sp = prices?.p.get(priceKey(prod, sellCity, 1));
   const sellPrice = override[prod] ?? (s.sellMode === 'instant' ? sp?.bMax : sp?.sMin);
-  const m = craftMath({ recipe, ench, priceOf, sellPrice, s, cityBonus: o.bonus / 100, focus: o.focus, sellMode: s.sellMode });
+  const toggleCollected = (id) => setCollected((c) => { if (c[id]) { const { [id]: _, ...rest } = c; return rest; } return { ...c, [id]: true }; });
+  const m = craftMath({ recipe, ench, priceOf, sellPrice, s, cityBonus: o.bonus / 100, focus: o.focus, sellMode: s.sellMode, collected });
   const n = Math.max(1, o.n || 1);
 
   return (
@@ -193,15 +197,15 @@ function Calculator({ pick, setPick }) {
           <h3>Materiais por craft</h3>
           <div className="table-wrap">
             <table className="data compact">
-              <thead><tr><th>Material</th><th className="num">Qtd/craft</th><th className="num">Preço{isMulti ? ' (melhor cidade)' : ` em ${matCity}`}</th><th className="num">Subtotal/craft</th><th className="num">Comprar ({n}×)</th><th className="num">Custo ({n}×)</th></tr></thead>
+              <thead><tr><th>Material</th><th className="num">Qtd/craft</th><th className="num">Preço{isMulti ? ' (melhor cidade)' : ` em ${matCity}`}</th><th className="num">Subtotal/craft</th><th className="num">Comprar ({n}×)</th><th className="num">Custo ({n}×)</th><th className="col-collect" title="Marcar como já coletado">Coletou</th></tr></thead>
               <tbody>
                 {m.mats.map((x) => {
                   const best = isMulti ? cheapOf(x.id) : null;
                   const live = isMulti ? best.live : prices?.m.get(priceKey(x.id, matCity, 1));
                   const buyQty = x.n * n;
-                  const buyCost = x.price > 0 ? buyQty * x.price : null;
+                  const buyCost = x.isCollected ? 0 : (x.price > 0 ? buyQty * x.price : null);
                   return (
-                    <tr key={x.id}>
+                    <tr key={x.id} className={x.isCollected ? 'row-collected' : ''}>
                       <td><ItemCell id={x.id} onClick={() => setModal(x.id)} sub={x.noReturn ? <span className="tag-warn">sem retorno</span> : null} /></td>
                       <td className="num">{x.n}</td>
                       <td className="num">
@@ -214,9 +218,10 @@ function Calculator({ pick, setPick }) {
                           </span>
                         </span>
                       </td>
-                      <td className="num"><Money v={x.price > 0 ? x.price * x.n : null} /></td>
+                      <td className="num"><Money v={x.isCollected ? 0 : (x.price > 0 ? x.price * x.n : null)} /></td>
                       <td className="num">{buyQty.toLocaleString('pt-BR')}</td>
                       <td className="num"><Money v={buyCost} /></td>
+                      <td className="col-collect"><input type="checkbox" checked={!!collected[x.id]} onChange={() => toggleCollected(x.id)} /></td>
                     </tr>
                   );
                 })}
@@ -227,6 +232,7 @@ function Calculator({ pick, setPick }) {
                   <td className="num"><strong><Money v={m.ret + m.noRet} /></strong></td>
                   <td />
                   <td className="num"><strong><Money v={m.cost * n} /></strong></td>
+                  <td />
                 </tr>
               </tfoot>
             </table>

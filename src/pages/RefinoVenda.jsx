@@ -34,6 +34,7 @@ function refineInfo(id, db) {
   return { R, t, e, rawId, lowerId, qRaw, focusPerUnit: rec?.f ?? 0, itemValue: db?.values?.[id] ?? db?.values?.[id.split('@')[0]] ?? 2 ** (t + e) };
 }
 
+
 const CHAIN_DEF = { matCity: 'auto', sellCity: 'auto', focus: false, n: 1, bonus: 0 };
 
 export default function RefinoVenda() {
@@ -58,6 +59,7 @@ function Calculator({ pick, setPick }) {
 
   const [prices, setPrices] = useState(null);
   const [override, setOverride] = useState({});
+  const [collected, setCollected] = useState({});
   const [err, setErr] = useState(null);
   const [modal, setModal] = useState(null);
 
@@ -92,7 +94,7 @@ function Calculator({ pick, setPick }) {
   useEffect(() => {
     if (!step) return;
     let off = false;
-    setErr(null); setPrices(null); setOverride({});
+    setErr(null); setPrices(null); setOverride({}); setCollected({});
     const matIds = fetchIds.filter((id) => id !== prod);
     Promise.all([getPrices(s.server, matIds, BUY_CITIES, [1]), getPrices(s.server, [prod], ALL_CITIES, [1])])
       .then(([m, p]) => !off && setPrices({ m, p }))
@@ -149,7 +151,12 @@ function Calculator({ pick, setPick }) {
   const liveOf = (id) => isMulti ? cheapOf(id).live : prices?.m.get(priceKey(id, matCity, 1));
   const cheapCityOf = (id) => isMulti ? cheapOf(id).city : null;
 
-  // Para cada material refinável: calcula custo de refinar
+  const toggleCollected = (id) => setCollected((c) => {
+    if (c[id]) { const { [id]: _, ...rest } = c; return rest; }
+    return { ...c, [id]: true };
+  });
+
+  // Para cada material: calcula custo de refinar/craftar artefato, respeita "coletou"
   const matRows = recipe ? mats.map((m) => {
     const buyPrice = priceOf(m.id);
     const buyCheapCity = cheapCityOf(m.id);
@@ -157,11 +164,13 @@ function Calculator({ pick, setPick }) {
     if (m.info) {
       const { R, rawId, lowerId, qRaw, itemValue } = m.info;
       const rawP = priceOf(rawId), lowP = lowerId ? priceOf(lowerId) : null;
+      const rawCalcP = collected[rawId] ? 0 : rawP;
+      const lowCalcP = lowerId ? (collected[lowerId] ? 0 : lowP) : null;
       const cityBonus = f.bonus > 0 ? f.bonus / 100 : (!isMulti && matCity === R.city ? s.rrRefine : 0);
       const rr = returnRate(s, { cityBonus, focus: f.focus });
       refineFee = stationCost(itemValue, s);
-      if (rawP > 0 && (!lowerId || lowP > 0)) {
-        const gross = rawP * qRaw + (lowerId ? lowP : 0);
+      if ((rawP > 0 || collected[rawId]) && (!lowerId || lowP > 0 || collected[lowerId])) {
+        const gross = rawCalcP * qRaw + (lowerId ? lowCalcP : 0);
         refineCost = gross * (1 - rr) + refineFee;
       }
       rawRows = [
@@ -169,22 +178,22 @@ function Calculator({ pick, setPick }) {
         ...(lowerId ? [{ id: lowerId, qty: 1, price: lowP, live: liveOf(lowerId), cheapCity: cheapCityOf(lowerId) }] : []),
       ];
     }
-    const mode = m.info && refineCost != null ? 'refine' : 'buy';
-    const effectiveCostPer = mode === 'refine' ? refineCost : (buyPrice ?? null);
-    return { ...m, buyPrice, buyCheapCity, refineCost, rawRows, mode, effectiveCostPer, refineFee };
+    const mode = m.info && refineCost != null ? 'craft' : 'buy';
+    const effectiveCostPer = collected[m.id] ? 0 : (refineCost ?? buyPrice ?? null);
+    return { ...m, buyPrice, buyCheapCity, refineCost, rawRows, refineFee, mode, effectiveCostPer };
   }) : [];
 
   const n = Math.max(1, f.n || 1);
   const sellLive = recipe ? prices?.p.get(priceKey(prod, sellCity, 1)) : null;
   const sellPrice = recipe ? (override[prod] ?? (s.sellMode === 'instant' ? sellLive?.bMax : sellLive?.sMin)) : null;
   const craftFee = step ? stationCost(itemValueOf(step.r.map(([rid, qty]) => [marketId(rid), qty])), s) : 0;
-  const totalRefineFee = matRows.reduce((acc, m) => acc + m.refineFee * m.qty, 0);
-  // cenário 1: refinar do zero (usa refineCost quando disponível)
+  const totalRefineFee = matRows.reduce((acc, m) => acc + (collected[m.id] ? 0 : m.refineFee) * m.qty, 0);
+  // cenário 1: refinar/craftar do zero (usa refineCost/artifactCost quando disponível)
   const totalCostRefine = matRows.length > 0 && matRows.every((m) => m.effectiveCostPer != null)
     ? matRows.reduce((acc, m) => acc + m.effectiveCostPer * m.qty, 0) + craftFee : null;
-  // cenário 2: comprar refinado (usa buyPrice para todos)
-  const totalCostBuy = matRows.length > 0 && matRows.every((m) => m.buyPrice != null)
-    ? matRows.reduce((acc, m) => acc + m.buyPrice * m.qty, 0) + craftFee : null;
+  // cenário 2: comprar refinado (usa buyPrice para todos; itens coletados = 0)
+  const totalCostBuy = matRows.length > 0 && matRows.every((m) => m.buyPrice != null || collected[m.id])
+    ? matRows.reduce((acc, m) => acc + (collected[m.id] ? 0 : m.buyPrice) * m.qty, 0) + craftFee : null;
   const net = sellPrice > 0 ? (s.sellMode === 'instant' ? netInstant(sellPrice, s) : netOrder(sellPrice, s)) * (step?.a ?? 1) : null;
   const profitRefine = totalCostRefine != null && net != null ? net - totalCostRefine : null;
   const marginRefine = profitRefine != null && totalCostRefine > 0 ? profitRefine / totalCostRefine : null;
@@ -261,12 +270,16 @@ function Calculator({ pick, setPick }) {
                       <th className="num">Refinar do zero</th>
                       <th className="num">Comprar ({n}×)</th>
                       <th className="num">Custo ({n}×)</th>
+                      <th className="col-collect" title="Marcar como já coletado">Coletou</th>
                     </tr>
                   </thead>
                   <tbody>
                     {matRows.map((m) => (
                       <>
-                        <tr key={m.id} className={m.mode === 'refine' && m.info ? 'row-expanded' : ''}>
+                        <tr key={m.id} className={[
+                          m.mode === 'craft' ? 'row-expanded' : '',
+                          collected[m.id] ? 'row-collected' : '',
+                        ].join(' ').trim()}>
                           <td><ItemCell id={m.id} onClick={() => setModal(m.id)} /></td>
                           <td className="num">{m.qty}</td>
                           <td className="num">
@@ -282,13 +295,17 @@ function Calculator({ pick, setPick }) {
                             </span>
                           </td>
                           <td className="num">
-                            {m.info ? <Money v={m.refineCost} /> : <span className="muted">—</span>}
+                            {m.refineCost != null ? <Money v={m.refineCost} /> : <span className="muted">—</span>}
                           </td>
                           <td className="num">{(m.qty * n).toLocaleString('pt-BR')}</td>
                           <td className="num"><Money v={m.effectiveCostPer != null ? m.effectiveCostPer * m.qty * n : null} /></td>
+                          <td className="col-collect">
+                            <input type="checkbox" checked={!!collected[m.id]} onChange={() => toggleCollected(m.id)} />
+                          </td>
                         </tr>
-                        {m.mode === 'refine' && m.rawRows?.map((x) => (
-                          <tr key={x.id} className="subrow">
+                        {/* sub-linhas de refino */}
+                        {m.rawRows?.map((x) => (
+                          <tr key={x.id} className={['subrow', collected[x.id] ? 'row-collected' : ''].join(' ').trim()}>
                             <td style={{ paddingLeft: '28px' }}><ItemCell id={x.id} onClick={() => setModal(x.id)} /></td>
                             <td className="num muted">{m.qty} × {x.qty}</td>
                             <td className="num" colSpan="2">
@@ -305,6 +322,9 @@ function Calculator({ pick, setPick }) {
                             </td>
                             <td className="num muted">{(m.qty * x.qty * n).toLocaleString('pt-BR')}</td>
                             <td className="num"><Money v={x.price > 0 ? m.qty * x.qty * n * x.price : null} /></td>
+                            <td className="col-collect">
+                              <input type="checkbox" checked={!!collected[x.id]} onChange={() => toggleCollected(x.id)} />
+                            </td>
                           </tr>
                         ))}
                       </>
