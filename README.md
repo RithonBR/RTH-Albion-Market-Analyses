@@ -12,12 +12,12 @@ Encontra rotas de compra e venda entre cidades com maior margem de lucro. Mostra
 ### ⚒️ Craft
 **Ranking por categoria** — Lista todos os itens de uma categoria (armas, armaduras, bolsas, etc.) ordenados por lucro, com volume diário para filtrar o que realmente tem saída.
 
-**Calculadora** — Escolha qualquer item com receita, defina cidade de compra dos materiais (incluindo **Multi-Cidades** — menor preço por material em todas as cidades), cidade de venda, encantamento, número de crafts, retorno de recursos (RRR), uso de foco e bônus de cidade. As colunas **Comprar (N×)** e **Custo (N×)** mostram quantidade bruta e custo total para todos os crafts.
+**Calculadora** — Escolha qualquer item com receita, defina cidade de compra dos materiais (incluindo **Multi-Cidades** — menor preço por material em todas as cidades), cidade de venda, encantamento, número de crafts, retorno de recursos (RRR), uso de foco e bônus de cidade. As colunas **Comprar (N×)** e **Custo (N×)** mostram quantidade bruta e custo total para todos os crafts. A coluna **Coletou** permite marcar materiais já coletados — eles ficam riscados e saem do custo total. O botão ↺ atualiza os preços sem resetar o item ou as configurações.
 
 ### 🔥 Refino
 **Ranking** — Lucro do refino de recursos brutos em refinados (madeira, minério, couro, fibra, pedra). As colunas Bruto e Tier abaixo mostram o menor preço encontrado e a cidade mais barata. Clique em qualquer item para abrir direto na calculadora.
 
-**Calculadora** — Defina recurso, tier, encantamento, número de refinamentos e cidade de compra (com opção **Multi-Cidades**). Adicione o campo **Bônus (%)** para sobrescrever o bônus de retorno da cidade. Mostra custo efetivo, receita líquida e lucro total.
+**Calculadora** — Defina recurso, tier, encantamento, número de refinamentos e cidade de compra (com opção **Multi-Cidades**). Adicione o campo **Bônus (%)** para sobrescrever o bônus de retorno da cidade. Mostra custo efetivo, receita líquida e lucro total. A coluna **Coletou** marca materiais já coletados (riscados, saem do custo). O botão ↺ atualiza os preços sem resetar configurações.
 
 ### 🔗 Refino a Venda
 Calculadora de cadeia completa: craft de um item com refino dos materiais do zero. Para cada material refinado da receita, mostra o preço de compra pronto no mercado e o custo de refinar a partir do recurso bruto. Sub-linhas exibem os insumos brutos necessários com cidade mais barata (Multi-Cidades disponível).
@@ -25,6 +25,8 @@ Calculadora de cadeia completa: craft de um item com refino dos materiais do zer
 Dois cards de resultado lado a lado:
 - **Refinar do zero** — custo com breakdown de taxa de refino, taxa de craft, receita líquida e lucro.
 - **Comprar refinado** — mesmo breakdown mas usando preço de mercado do material já refinado.
+
+A coluna **Coletou** permite marcar qualquer linha ou sub-linha já coletada — o item fica riscado e sai do custo dos dois cards. O botão ↺ atualiza os preços sem resetar item, configurações ou marcações de Coletou.
 
 Permite comparar diretamente qual cenário é mais lucrativo para cada item e encantamento.
 
