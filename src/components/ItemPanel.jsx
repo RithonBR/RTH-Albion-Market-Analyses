@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getHistory, getPrices, priceKey, weightedAvg } from '../lib/api';
+import { getHistory, getPrices, priceKey, useAutoRefresh, weightedAvg } from '../lib/api';
 import { ALL_CITIES, CITY, QUALITIES } from '../lib/constants';
 import { iconUrl, itemName, tierLabel } from '../lib/items';
 import { useSettings } from '../lib/settings';
@@ -31,6 +31,13 @@ export default function ItemPanel({ id: idProp, q: q0 = 1 }) {
       .catch((e) => !off && setErr(e.message));
     return () => { off = true; };
   }, [id, q, days, s.server]);
+  useAutoRefresh(() => {
+    setPrices(null); setHist(null); setErr(null);
+    const scale = days === '1' ? 1 : days === '7' ? 6 : 24;
+    Promise.all([getPrices(s.server, [id], ALL_CITIES, [q]), getHistory(s.server, [id], ALL_CITIES, q, +days, scale)])
+      .then(([p, h]) => { setPrices(p); setHist(h); })
+      .catch((e) => setErr(e.message));
+  }, !!prices);
 
   const rows = ALL_CITIES.map((c) => {
     const p = prices?.get(priceKey(id, c, q));
